@@ -3,7 +3,7 @@ TenantFlow
 
 This project is a derivative work.
 
-Backend (everything under app/, alembic/, tests/, scripts/, ops/, docs/, the
+Backend (under app/, alembic/, tests/, scripts/init_minio.py, ops/, the
 Docker/Compose files, pyproject.toml and the GitHub workflows) originates from
 "tenantflow-api" by Vitalii Zadorozhnyi:
 
@@ -15,9 +15,10 @@ The original copyright and permission notice is preserved unchanged in LICENSE.
 Additions and modifications by Ishita Das (also MIT):
 
     - frontend/            React + Vite + TypeScript web client
+    - app/modules/auth/    Refresh-token family revocation, HttpOnly+CSRF cookies,
+      & app/core/          proxy-aware rate limiting, and Argon2 timing hardening
     - vercel.json, .vercelignore   Vercel multi-service deployment configuration
-    - README.md            reorganised documentation (upstream technical
-                           documentation retained below the new sections)
+    - README.md            Project documentation
 
 Third-party libraries are used under their own licenses; see each package's
 metadata (pyproject.toml, frontend/package.json).
