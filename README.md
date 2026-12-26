@@ -36,35 +36,132 @@
 
 ## Architecture
 
+TenantFlow is structured as a **single-origin web app + modular-monolith backend**. Both the frontend and backend ship together under one domain (`vercel.json` in production, Vite proxy locally), so requests never cross origins and session cookies stay secure.
+
+### 1. System Architecture
+
 ```mermaid
-flowchart LR
-    Browser[Browser] --> SPA[React + TypeScript SPA]
-    SPA -->|Same-origin /api & /health| API[FastAPI Backend]
-    API --> PG[(PostgreSQL / Neon)]
-    API --> Redis[(Redis / Upstash)]
-    API --> Email[Gmail SMTP / Resend]
-    API --> Worker[Celery Worker]
-    Worker --> Hooks[Signed Webhooks]
-    API --> S3[MinIO / S3 Storage]
-    SPA -->|Presigned PUT / GET| S3
-    API --> Stripe[Stripe Billing]
+flowchart TB
+    subgraph Client["1. Client & Routing Layer"]
+        Browser["User Browser"]
+        Edge["Vercel Edge / Vite Dev Proxy<br/>Routes /api & /health to Backend, /* to Frontend"]
+        SPA["React 19 + TypeScript SPA<br/>Kanban Board, Team Invites, Activity, Billing"]
+        Browser --> Edge --> SPA
+    end
+
+    subgraph Backend["2. FastAPI Modular Monolith (Python 3.12)"]
+        Gateway["Middleware & Security<br/>Request ID, Security Headers, Rate Limiter, Auth + RBAC"]
+        Domain["Domain Modules<br/>Organizations, Projects, Tasks, Files, Webhooks, Audit, Billing"]
+        Idemp["Idempotency Guard<br/>Prevents duplicate creates on retries"]
+        Gateway --> Domain
+        Domain --> Idemp
+    end
+
+    subgraph Data["3. Persistence & Caching"]
+        PG[("PostgreSQL 18 / Neon<br/>Users, Orgs, Projects, Tasks, Audit, Tokens")]
+        Redis[("Redis 8 / Upstash<br/>Rate Limits & Task Queue")]
+    end
+
+    subgraph Integrations["4. External & Background Services"]
+        Email["Email Delivery<br/>Gmail SMTP (TLS) / Resend / Mailpit"]
+        S3["Object Storage<br/>MinIO / S3 Presigned URLs"]
+        Stripe["Stripe Billing<br/>Checkout & Customer Portal"]
+        Celery["Celery Worker (Local / Docker)<br/>Async Webhooks & Cleanup"]
+    end
+
+    SPA -->|"Same-origin JSON + Cookies"| Gateway
+    Domain -->|"Async SQLAlchemy"| PG
+    Gateway -->|"Token Bucket"| Redis
+    Domain -->|"Direct HTTPS / SMTP"| Email
+    Domain -->|"Presigned PUT / GET"| S3
+    SPA -.->|"Direct File Upload"| S3
+    Domain -->|"Checkout & Webhooks"| Stripe
+    Domain -->|"Enqueue Jobs"| Redis --> Celery
 ```
 
-In local development, Vite proxies `/api` and `/health` to `http://127.0.0.1:8000`. In production on Vercel, `vercel.json` routes `/api/*`, `/health/*`, `/docs`, and `/openapi.json` to the FastAPI service and all other paths to the Vite SPA—keeping all traffic same-origin with no CORS friction.
+### 2. Authentication & Session Flow
+
+Access tokens live **only in browser memory** (never in `localStorage`), while long-lived refresh tokens stay in an **`HttpOnly` cookie** protected by a **double-submit CSRF token**:
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as React SPA (Memory)
+    participant API as FastAPI Auth
+    participant DB as PostgreSQL
+
+    User->>SPA: Sign in (email + password)
+    SPA->>API: POST /api/v1/auth/login
+    API->>DB: Verify Argon2id hash & store SHA-256 refresh fingerprint
+    API-->>SPA: 200 OK (access_token in JSON + HttpOnly refresh cookie + CSRF cookie)
+
+    Note over SPA,API: Normal API requests send Bearer access_token
+    SPA->>API: GET /api/v1/organizations (Authorization: Bearer ...)
+    API-->>SPA: 200 OK (or 401 when 15-min token expires)
+
+    Note over SPA,API: Transparent refresh with CSRF check + token rotation
+    SPA->>API: POST /api/v1/auth/refresh (Cookie + X-CSRF-Token header)
+    API->>DB: Rotate refresh token in family_id (revoke family if replayed)
+    API-->>SPA: 200 OK (new access_token + rotated HttpOnly cookie)
+```
+
+### 3. Multi-Tenant Data Model
+
+Every workspace resource is tied to `organization_id` with database-level foreign keys so data cannot leak across tenants:
+
+```mermaid
+erDiagram
+    USER ||--o{ ORGANIZATION_MEMBERSHIP : "joins as role"
+    ORGANIZATION ||--o{ ORGANIZATION_MEMBERSHIP : "has members"
+    ORGANIZATION ||--o{ INVITATION : "sends invites"
+    ORGANIZATION ||--o{ PROJECT : "owns"
+    PROJECT ||--o{ TASK : "contains"
+    ORGANIZATION ||--o{ ATTACHMENT : "stores files"
+    ORGANIZATION ||--o{ WEBHOOK_ENDPOINT : "configures"
+    ORGANIZATION ||--o{ AUDIT_LOG : "records"
+    ORGANIZATION ||--|| SUBSCRIPTION : "subscribes"
+    USER ||--o{ REFRESH_TOKEN : "holds sessions"
+```
 
 ---
 
 ## Technology Stack
 
-| Layer | Technologies |
+### Frontend
+| Technology | Version | Role in TenantFlow |
+|---|---|---|
+| **React** | `19.0` | Component-based UI for the landing page, auth flow, Kanban board, team management, and billing |
+| **TypeScript** | `5.8` | Strict compile-time type safety matching backend API request/response contracts |
+| **Vite** | `6.x` | Fast dev server with `/api` and `/health` reverse proxy and optimized production bundling |
+| **Lucide React** | `0.511` | Clean, tree-shaken vector iconography |
+| **Vitest** | `5.1` | Unit tests for token refresh, CSRF headers, idempotency keys, and API error parsing |
+
+### Backend & API
+| Technology | Version | Role in TenantFlow |
+|---|---|---|
+| **Python** | `3.12` | Core backend runtime |
+| **FastAPI** | `0.141` | High-performance async REST API with automatic OpenAPI (`/docs`) schema generation |
+| **Pydantic v2** | `2.13` | Strict request/response validation, email validation, and environment settings management |
+| **SQLAlchemy (Async)** | `2.0` | Non-blocking ORM queries with `NullPool` support for Vercel serverless functions |
+| **Alembic** | `1.19` | Versioned, transactional PostgreSQL schema migrations |
+
+### Security & Authentication
+| Technology | Role in TenantFlow |
 |---|---|
-| **Frontend** | React 19, TypeScript 5.8, Vite 6, `lucide-react`, Vitest 5 |
-| **Backend** | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async + `asyncpg`), Alembic |
-| **Data & Queueing** | PostgreSQL 18 (Neon in prod), Redis 8 (Upstash in prod), Celery 5 |
-| **Security** | Argon2id (`argon2-cffi`), PyJWT (HS256), `HttpOnly` cookies + CSRF double-submit |
-| **Integrations** | Gmail SMTP (`STARTTLS`) / Resend HTTP API, MinIO / S3 (`boto3`), Stripe |
-| **Observability** | Prometheus `/metrics`, structured JSON logging, OpenTelemetry |
-| **Deployment & CI** | Vercel Services (`vercel.json`), Docker Compose, GitHub Actions (`ruff`, `mypy`, `pytest`, `pip-audit`) |
+| **Argon2id (`argon2-cffi`)** | Memory-hard password hashing with constant-time dummy checks & automatic rehashing |
+| **PyJWT (`HS256`)** | Short-lived (15 min) signed access tokens with `iss`, `aud`, `exp`, and `jti` validation |
+| **`HttpOnly` Cookies + CSRF** | Browser session persistence without exposing refresh tokens to JavaScript / XSS |
+| **Redis Token Bucket** | Distributed per-IP rate limiting on login, registration, and token refresh |
+
+### Database, Caching & Integrations
+| Technology | Local Dev | Production (Vercel) | Purpose |
+|---|---|---|---|
+| **PostgreSQL** | Docker (`postgres:18.6`) | **Neon Postgres** | Primary relational database for tenants, tasks, audit logs, and token families |
+| **Redis** | Docker (`redis:8.10`) | **Upstash Redis** (`rediss://`) | Distributed rate limiting and Celery task broker |
+| **Email** | **Mailpit** (`:8025`) | **Gmail SMTP (`STARTTLS`)** or **Resend API** | Branded HTML + plain-text workspace invitation emails |
+| **Object Storage** | **MinIO** (`:9000`) | S3-compatible bucket | Presigned direct-to-storage file uploads and downloads |
+| **Billing** | Stripe Test Mode | Stripe | Subscription plans, Checkout sessions, and Customer Portal |
+| **Observability** | Prometheus / OpenTelemetry | Structured JSON Logs | Request tracing (`X-Request-ID`) and `/metrics` endpoint |
 
 ---
 
