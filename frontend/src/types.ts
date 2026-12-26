@@ -32,6 +32,9 @@ export interface Invitation {
   email: string;
   role: Role;
   status: string;
+  expires_at?: string | null;
+  invite_token?: string | null;
+  delivery_mode?: "email_queued" | "email_sent" | "direct_link" | null;
 }
 
 export interface Project {

@@ -234,6 +234,14 @@ export const api = {
       idempotent: true,
     }),
 
+  listInvitations: (orgId: string) =>
+    request<Invitation[]>(`/api/v1/organizations/${orgId}/invitations`),
+
+  revokeInvitation: (orgId: string, invitationId: string) =>
+    request<void>(`/api/v1/organizations/${orgId}/invitations/${invitationId}`, {
+      method: "DELETE",
+    }),
+
   acceptInvitation: (token: string) =>
     request<Membership>("/api/v1/organizations/invitations/accept", {
       method: "POST",

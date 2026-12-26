@@ -34,6 +34,16 @@ export function App() {
   const [orgName, setOrgName] = useState("");
   const [orgSlug, setOrgSlug] = useState("");
   const [orgError, setOrgError] = useState<string | null>(null);
+  const [pendingInviteToken, setPendingInviteToken] = useState<string>(() => {
+    const param = new URLSearchParams(window.location.search).get("invite");
+    if (param) {
+      sessionStorage.setItem("tf_pending_invite", param);
+      return param;
+    }
+    return sessionStorage.getItem("tf_pending_invite") ?? "";
+  });
+  const [inviteAcceptError, setInviteAcceptError] = useState<string | null>(null);
+  const [inviteAccepting, setInviteAccepting] = useState(false);
 
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0] ?? null;
   useEscape(showOrgModal, () => setShowOrgModal(false));
@@ -91,6 +101,33 @@ export function App() {
     setOrgs([]);
     setProjects([]);
     setTasks([]);
+  }
+
+  function clearPendingInvite() {
+    setPendingInviteToken("");
+    sessionStorage.removeItem("tf_pending_invite");
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("invite")) {
+      url.searchParams.delete("invite");
+      window.history.replaceState({}, "", url.toString());
+    }
+  }
+
+  async function handleAcceptPendingInvite(tokenOverride?: string) {
+    const token = (tokenOverride ?? pendingInviteToken).trim();
+    if (!token) return;
+    setInviteAcceptError(null);
+    setInviteAccepting(true);
+    try {
+      await api.acceptInvitation(token);
+      clearPendingInvite();
+      await hydrateSession();
+      setTab("projects");
+    } catch (err) {
+      setInviteAcceptError(err instanceof Error ? err.message : "Could not accept invitation");
+    } finally {
+      setInviteAccepting(false);
+    }
   }
 
   async function handleCreateOrg(e: React.FormEvent) {
@@ -258,24 +295,91 @@ export function App() {
       </aside>
 
       <main className="main-area">
+        {pendingInviteToken && (
+          <div className="card" style={{ marginBottom: 20, border: "1.5px solid var(--black)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>Pending organization invitation</div>
+                <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
+                  Accept to join the workspace associated with your invite link.
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={inviteAccepting}
+                  onClick={() => void handleAcceptPendingInvite()}
+                >
+                  {inviteAccepting ? "Joining..." : "Accept & Join"}
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={clearPendingInvite}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+            {inviteAcceptError && (
+              <div className="alert alert-error" role="alert" style={{ marginTop: 12, marginBottom: 0 }}>
+                {inviteAcceptError}
+              </div>
+            )}
+          </div>
+        )}
+
         {!activeOrg ? (
-          <div className="card" style={{ maxWidth: 520, margin: "48px auto", textAlign: "center", padding: 36 }}>
-            <Building2 size={28} style={{ color: "var(--accent)", marginBottom: 10 }} />
-            <h2 className="serif-title" style={{ margin: "0 0 8px", fontSize: 32 }}>
-              Create your first organization
-            </h2>
-            <p style={{ color: "var(--ink-muted)", fontSize: 14, marginBottom: 20 }}>
-              Every project, task, file, and webhook in TenantFlow is isolated inside an
-              organization tenant.
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setShowOrgModal(true)}
-            >
-              <Plus size={15} />
-              New Organization
-            </button>
+          <div style={{ display: "grid", gap: 18, maxWidth: 520, margin: "32px auto" }}>
+            <div className="card" style={{ textAlign: "center", padding: 36 }}>
+              <Building2 size={28} style={{ color: "var(--accent)", marginBottom: 10 }} />
+              <h2 className="serif-title" style={{ margin: "0 0 8px", fontSize: 32 }}>
+                Create your first organization
+              </h2>
+              <p style={{ color: "var(--ink-muted)", fontSize: 14, marginBottom: 20 }}>
+                Every project, task, file, and webhook in TenantFlow is isolated inside an
+                organization tenant.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setShowOrgModal(true)}
+              >
+                <Plus size={15} />
+                New Organization
+              </button>
+            </div>
+
+            <div className="card">
+              <h3 style={{ margin: "0 0 10px", fontSize: 15 }}>Have an invitation token?</h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleAcceptPendingInvite();
+                }}
+                style={{ display: "flex", gap: 8 }}
+              >
+                <input
+                  className="input mono"
+                  placeholder="Paste invitation token..."
+                  aria-label="Invitation token"
+                  value={pendingInviteToken}
+                  onChange={(e) => setPendingInviteToken(e.target.value)}
+                  required
+                  minLength={32}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-secondary"
+                  style={{ flexShrink: 0 }}
+                  disabled={inviteAccepting}
+                >
+                  {inviteAccepting ? "Joining..." : "Join"}
+                </button>
+              </form>
+              {inviteAcceptError && (
+                <div className="alert alert-error" role="alert" style={{ marginTop: 10, marginBottom: 0 }}>
+                  {inviteAcceptError}
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <>
@@ -357,7 +461,12 @@ export function App() {
               />
             )}
             {tab === "team" && (
-              <TeamView org={activeOrg} onRefreshOrgs={hydrateSession} />
+              <TeamView
+                org={activeOrg}
+                onRefreshOrgs={hydrateSession}
+                initialInviteToken={pendingInviteToken}
+                onInviteAccepted={clearPendingInvite}
+              />
             )}
             {tab === "webhooks" && <WebhooksView org={activeOrg} />}
             {tab === "audit" && <AuditView org={activeOrg} />}

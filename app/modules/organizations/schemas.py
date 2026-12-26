@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
@@ -25,6 +26,9 @@ class InvitationResponse(BaseModel):
     email: EmailStr
     role: str
     status: str
+    expires_at: datetime | None = None
+    invite_token: str | None = None
+    delivery_mode: str | None = None
 
 
 class AcceptInvitationRequest(BaseModel):

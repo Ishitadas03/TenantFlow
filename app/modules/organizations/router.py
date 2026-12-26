@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import OrganizationContext, get_current_user, require_permission
 from app.core.permissions import Permission
-from app.db.models import Organization, OrganizationMembership, User
+from app.db.models import Invitation, Organization, OrganizationMembership, User
 from app.db.session import get_session
 from app.infra.idempotency import canonical_request_hash
 from app.infra.idempotency_db import acquire_idempotency, complete_idempotency
@@ -24,6 +24,7 @@ from app.modules.organizations.service import (
     create_organization,
     invite_member,
     remove_membership,
+    revoke_invitation,
     update_membership_role,
 )
 
@@ -108,12 +109,17 @@ async def create_invitation(
             raise RuntimeError("Completed invitation idempotency record is missing its response body")
         return InvitationResponse.model_validate(state.replay_body)
 
-    invitation = await invite_member(session, organization_id, context.user, payload)
+    invitation, raw_token, delivery_mode = await invite_member(
+        session, organization_id, context.user, payload
+    )
     response = InvitationResponse(
         id=invitation.id,
         email=invitation.email,
         role=invitation.role,
         status=invitation.status,
+        expires_at=invitation.expires_at,
+        invite_token=raw_token,
+        delivery_mode=delivery_mode,
     )
     await complete_idempotency(
         session,
@@ -122,6 +128,47 @@ async def create_invitation(
         response_body=response.model_dump(mode="json"),
     )
     return response
+
+
+@router.get("/{organization_id}/invitations", response_model=list[InvitationResponse])
+async def list_invitations(
+    organization_id: UUID,
+    _: OrganizationContext = Depends(require_permission(Permission.MEMBERS_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> list[InvitationResponse]:
+    invitations = (
+        await session.scalars(
+            select(Invitation)
+            .where(Invitation.organization_id == organization_id)
+            .order_by(Invitation.created_at.desc())
+        )
+    ).all()
+    return [
+        InvitationResponse(
+            id=inv.id,
+            email=inv.email,
+            role=inv.role,
+            status=inv.status,
+            expires_at=inv.expires_at,
+        )
+        for inv in invitations
+    ]
+
+
+@router.delete("/{organization_id}/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel_invitation(
+    organization_id: UUID,
+    invitation_id: UUID,
+    context: OrganizationContext = Depends(require_permission(Permission.MEMBERS_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    await revoke_invitation(
+        session,
+        organization_id=organization_id,
+        invitation_id=invitation_id,
+        actor=context.user,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/invitations/accept", response_model=MembershipResponse)

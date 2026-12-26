@@ -1,15 +1,23 @@
+import asyncio
+import logging
+import os
 import secrets
+import smtplib
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.core.security import token_fingerprint
 from app.db.models import Invitation, Organization, OrganizationMembership, User
+from app.integrations.email import send_invitation_email
 from app.modules.audit.service import record_audit
 from app.modules.organizations.schemas import InviteMemberRequest, OrganizationCreate
+
+logger = logging.getLogger("tenantflow.organizations")
 
 
 async def create_organization(session: AsyncSession, user: User, payload: OrganizationCreate) -> Organization:
@@ -36,7 +44,7 @@ async def invite_member(
     organization_id: UUID,
     invited_by: User,
     payload: InviteMemberRequest,
-) -> Invitation:
+) -> tuple[Invitation, str, str]:
     normalized_email = payload.email.lower()
     existing_user_id = await session.scalar(select(User.id).where(User.email == normalized_email))
     if existing_user_id is not None:
@@ -84,13 +92,75 @@ async def invite_member(
         metadata={"email": normalized_email, "role": payload.role},
     )
 
-    # Publishing is deliberately part of the request's use-case boundary. If the broker cannot
-    # accept the durable job, the surrounding request transaction rolls back instead of silently
-    # persisting an invitation that will never be delivered.
-    from app.workers.tasks import send_invitation_task
+    delivery_mode = await _dispatch_invitation_email(session, invitation, raw_token)
+    return invitation, raw_token, delivery_mode
 
-    send_invitation_task.delay(str(invitation.id), raw_token)
-    return invitation
+
+async def _dispatch_invitation_email(
+    session: AsyncSession,
+    invitation: Invitation,
+    raw_token: str,
+) -> str:
+    """Deliver invitation email when possible, falling back to a shareable invite token."""
+    settings = get_settings()
+    on_vercel = os.getenv("VERCEL") == "1"
+    smtp_configured = bool(settings.mail_host) and settings.mail_host not in {"localhost", "127.0.0.1"}
+
+    if on_vercel:
+        if not smtp_configured:
+            return "direct_link"
+        organization = await session.get(Organization, invitation.organization_id)
+        org_name = organization.name if organization is not None else "TenantFlow"
+        try:
+            await asyncio.to_thread(send_invitation_email, invitation.email, org_name, raw_token)
+            return "email_sent"
+        except (OSError, smtplib.SMTPException) as exc:
+            logger.warning(
+                "invitation_smtp_delivery_failed",
+                extra={"invitation_id": str(invitation.id), "error": str(exc)},
+            )
+            return "direct_link"
+
+    try:
+        from app.workers.tasks import send_invitation_task
+
+        send_invitation_task.delay(str(invitation.id), raw_token)
+        return "email_queued"
+    except Exception as exc:
+        logger.warning(
+            "invitation_broker_unavailable",
+            extra={"invitation_id": str(invitation.id), "error": str(exc)},
+        )
+        return "direct_link"
+
+
+async def revoke_invitation(
+    session: AsyncSession,
+    *,
+    organization_id: UUID,
+    invitation_id: UUID,
+    actor: User,
+) -> None:
+    invitation = await session.scalar(
+        select(Invitation).where(
+            Invitation.id == invitation_id,
+            Invitation.organization_id == organization_id,
+        )
+    )
+    if invitation is None:
+        raise NotFoundError("INVITATION_NOT_FOUND", "Invitation was not found")
+    if invitation.status != "pending":
+        raise ConflictError("INVITATION_NOT_ACTIVE", "Only pending invitations can be revoked")
+    invitation.status = "revoked"
+    await record_audit(
+        session,
+        organization_id=organization_id,
+        actor_id=actor.id,
+        action="member.invitation_revoked",
+        entity_type="invitation",
+        entity_id=invitation.id,
+        metadata={"email": invitation.email},
+    )
 
 
 async def accept_invitation(
