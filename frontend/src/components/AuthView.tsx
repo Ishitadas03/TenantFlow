@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   CreditCard,
   FolderKanban,
@@ -23,39 +24,33 @@ interface AuthViewProps {
 const CAPABILITIES = [
   {
     icon: Building2,
-    title: "Multi-Tenant Organizations",
-    description:
-      "Give every client, department, or business unit its own isolated workspace. Switch organizations effortlessly while keeping every record strictly separated.",
+    title: "Multi-Workspace Isolation",
+    description: "Separate every client, team, or department into its own dedicated workspace.",
   },
   {
     icon: FolderKanban,
-    title: "Projects & Kanban Boards",
-    description:
-      "Structure initiatives into active or archived projects and track work across To Do, In Progress, Done, and Cancelled with clear priorities.",
+    title: "Kanban Task Boards",
+    description: "Drag tasks across To Do, In Progress, Done, and Cancelled with clear priorities.",
   },
   {
     icon: Users,
-    title: "Team Invitations & Roles",
-    description:
-      "Invite collaborators by email and control exactly who can view, edit, delete, or administer workspace settings with four built-in roles.",
+    title: "Email Invites & Roles",
+    description: "Invite teammates by email and assign Owner, Admin, Member, or Viewer access.",
   },
   {
     icon: Paperclip,
-    title: "Direct File Storage",
-    description:
-      "Attach specifications, reports, and assets directly to projects using secure, time-limited upload and download links scoped to your organization.",
+    title: "Project Attachments",
+    description: "Upload and download specifications, reports, and files directly inside projects.",
   },
   {
     icon: Webhook,
     title: "Event Webhooks",
-    description:
-      "Connect external workflows to workspace activity with cryptographically signed notifications, delivery history tracking, and one-click retries.",
+    description: "Connect external tools to workspace activity with delivery logs and instant retries.",
   },
   {
-    icon: History,
-    title: "Audit Trail & Subscriptions",
-    description:
-      "Maintain a clear record of administrative and project actions alongside integrated subscription management for growing teams.",
+    icon: CreditCard,
+    title: "Activity & Billing",
+    description: "Review a complete timeline of workspace changes and manage subscription plans.",
   },
 ];
 
@@ -63,46 +58,47 @@ const WORKFLOW_STEPS = [
   {
     step: "01",
     title: "Create your account",
-    description: "Register with your work email to establish a protected personal profile.",
+    description: "Sign up with your work email in seconds.",
   },
   {
     step: "02",
-    title: "Set up an organization",
-    description: "Create one or more isolated workspaces for each team or client.",
+    title: "Launch a workspace",
+    description: "Set up isolated organizations for each team or client.",
   },
   {
     step: "03",
-    title: "Launch projects & tasks",
-    description: "Organize deliverables on the Kanban board and attach project files.",
+    title: "Organize projects",
+    description: "Add tasks, drag cards across columns, and attach files.",
   },
   {
     step: "04",
-    title: "Collaborate & integrate",
-    description: "Invite your team by role, connect webhooks, and monitor the audit log.",
+    title: "Invite your team",
+    description: "Assign roles, send email invites, and track activity.",
   },
 ];
 
 const ROLE_SUMMARY = [
   {
     role: "Owner",
-    scope: "Full workspace control including billing, organization settings, members, webhooks, and projects.",
+    scope: "Full workspace control including billing, organization settings, members, and projects.",
   },
   {
     role: "Admin",
-    scope: "Manage team members, invitations, webhooks, audit logs, and full project lifecycle.",
+    scope: "Manage team invitations, member roles, webhooks, activity logs, and all projects.",
   },
   {
     role: "Member",
-    scope: "Create and update projects, manage tasks on the board, and upload project attachments.",
+    scope: "Create and edit projects, move tasks on the Kanban board, and upload attachments.",
   },
   {
     role: "Viewer",
-    scope: "Read-only visibility into organization projects and tasks without modification rights.",
+    scope: "Read-only visibility into projects and tasks without modification access.",
   },
 ];
 
 export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [screen, setScreen] = useState<"landing" | "auth">("landing");
+  const [previewTab, setPreviewTab] = useState<"board" | "team" | "activity">("board");
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -149,10 +145,10 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             </a>
 
             <nav className="landing-nav-links" aria-label="Landing sections">
-              <a href="#purpose">Purpose</a>
-              <a href="#capabilities">Capabilities</a>
-              <a href="#workflow">How It Works</a>
-              <a href="#security">Security</a>
+              <a href="#purpose">Why TenantFlow</a>
+              <a href="#capabilities">Features</a>
+              <a href="#workflow">Workflow</a>
+              <a href="#security">Access Control</a>
             </nav>
 
             <div className="landing-nav-actions">
@@ -181,14 +177,13 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             <div className="landing-hero-grid">
               <div className="hero-body">
                 <h1 className="hero-headline">
-                  Enterprise workspace isolation,{" "}
-                  <span className="hero-highlight">built for modern</span> teams.
+                  One calm workspace for{" "}
+                  <span className="hero-muted-span">multi-team delivery.</span>
                 </h1>
 
                 <p className="hero-lead">
-                  TenantFlow is a multi-tenant operations platform that gives every organization its
-                  own isolated environment for projects, tasks, team permissions, file storage, and
-                  accountability—without sacrificing simplicity.
+                  Run every organization in its own isolated space—with Kanban project boards,
+                  role-based team invites, file attachments, and a full activity trail.
                 </p>
 
                 <div className="hero-cta-row">
@@ -197,100 +192,207 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                     className="btn btn-primary hero-cta-primary"
                     onClick={() => openAuth("register")}
                   >
-                    Get started
+                    Create free workspace
                     <ArrowRight size={16} />
                   </button>
-                  <a href="#purpose" className="btn btn-secondary hero-cta-secondary">
-                    Explore the platform
-                  </a>
+                  <button
+                    type="button"
+                    className="btn btn-secondary hero-cta-secondary"
+                    onClick={() => openAuth("login")}
+                  >
+                    Sign in
+                  </button>
+                </div>
+
+                <div className="hero-trust-row">
+                  <span>
+                    <Check size={14} /> Isolated organizations
+                  </span>
+                  <span>
+                    <Check size={14} /> Drag &amp; drop Kanban
+                  </span>
+                  <span>
+                    <Check size={14} /> Role-based permissions
+                  </span>
                 </div>
               </div>
 
+              {/* Interactive Product Window Preview */}
               <div className="hero-visual">
-                <div className="hero-card-stack" aria-hidden="true">
-                  <div className="hero-card-back">
-                    <div className="hero-card-back-dots">
-                      <span className="circle-outline" />
-                      <span className="circle-solid" />
+                <div className="preview-window">
+                  <div className="preview-window-bar">
+                    <div className="preview-org-pill">
+                      <span className="preview-org-dot" />
+                      <span>Acme Studio</span>
                     </div>
-                    <span className="hero-card-back-label">Workspace</span>
-                  </div>
-
-                  <div className="hero-card-front">
-                    <div className="hero-card-front-top">
-                      <span className="hero-card-tenant">
-                        <span className="tenant-dot" />
-                        Acme Studio
-                      </span>
-                      <span className="hero-card-role">Owner</span>
-                    </div>
-
-                    <div className="hero-card-metrics">
-                      <div>
-                        <strong className="metric-num">6</strong>
-                        <span className="metric-label">Projects</span>
-                      </div>
-                      <div>
-                        <strong className="metric-num">24</strong>
-                        <span className="metric-label">Active Tasks</span>
-                      </div>
-                      <div>
-                        <strong className="metric-num">8</strong>
-                        <span className="metric-label">Members</span>
-                      </div>
-                    </div>
-
-                    <div className="hero-card-progress">
-                      <div className="hero-card-progress-head">
-                        <span>Sprint progress</span>
-                        <span>78%</span>
-                      </div>
-                      <div className="hero-card-progress-track">
-                        <div className="hero-card-progress-fill" />
-                      </div>
+                    <div className="preview-tabs" role="tablist" aria-label="Workspace preview">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={previewTab === "board"}
+                        className={`preview-tab ${previewTab === "board" ? "active" : ""}`}
+                        onClick={() => setPreviewTab("board")}
+                      >
+                        Board
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={previewTab === "team"}
+                        className={`preview-tab ${previewTab === "team" ? "active" : ""}`}
+                        onClick={() => setPreviewTab("team")}
+                      >
+                        Team
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={previewTab === "activity"}
+                        className={`preview-tab ${previewTab === "activity" ? "active" : ""}`}
+                        onClick={() => setPreviewTab("activity")}
+                      >
+                        Activity
+                      </button>
                     </div>
                   </div>
+
+                  {previewTab === "board" && (
+                    <div className="preview-body">
+                      <div className="preview-summary-strip">
+                        <div className="preview-stat-yellow">
+                          <strong>6</strong>
+                          <span>Projects</span>
+                        </div>
+                        <div className="preview-stat-dark">
+                          <strong>24</strong>
+                          <span>Tasks</span>
+                        </div>
+                        <div className="preview-stat-light">
+                          <strong>78%</strong>
+                          <span>Complete</span>
+                        </div>
+                      </div>
+
+                      <div className="preview-task-list">
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Q1 Product Launch</strong>
+                            <span>Design review &amp; handoff</span>
+                          </div>
+                          <span className="badge badge-cobalt">In Progress</span>
+                        </div>
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Client Onboarding Portal</strong>
+                            <span>Invite workspace admins</span>
+                          </div>
+                          <span className="badge badge-emerald">Done</span>
+                        </div>
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Security &amp; Billing Audit</strong>
+                            <span>Verify quarterly invoices</span>
+                          </div>
+                          <span className="badge badge-amber">High</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {previewTab === "team" && (
+                    <div className="preview-body">
+                      <div className="preview-task-list">
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Alex Rivera</strong>
+                            <span>alex@acmestudio.com</span>
+                          </div>
+                          <span className="badge badge-accent">Owner</span>
+                        </div>
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Priya Nair</strong>
+                            <span>priya@acmestudio.com</span>
+                          </div>
+                          <span className="badge badge-cobalt">Admin</span>
+                        </div>
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Marcus Chen</strong>
+                            <span>marcus@acmestudio.com</span>
+                          </div>
+                          <span className="badge badge-neutral">Member</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {previewTab === "activity" && (
+                    <div className="preview-body">
+                      <div className="preview-task-list">
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Invitation sent</strong>
+                            <span>priya@acmestudio.com · Admin</span>
+                          </div>
+                          <span className="preview-time">Just now</span>
+                        </div>
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Task moved to Done</strong>
+                            <span>Client Onboarding Portal</span>
+                          </div>
+                          <span className="preview-time">14m ago</span>
+                        </div>
+                        <div className="preview-task-row">
+                          <div>
+                            <strong>Project created</strong>
+                            <span>Q1 Product Launch</span>
+                          </div>
+                          <span className="preview-time">2h ago</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Purpose Section */}
+          {/* Bento Purpose Section */}
           <section id="purpose" className="landing-section">
-            <div className="purpose-grid">
-              <div className="purpose-copy">
-                <h2 className="section-heading">Why TenantFlow exists</h2>
-                <p className="section-lead">
-                  Most collaborative tools treat multi-company access as an afterthought. When
-                  agencies, SaaS operators, or growing enterprises manage multiple teams under one
-                  roof, shared workspaces quickly create permission mistakes, scattered files, and
-                  compliance blind spots.
-                </p>
-                <p className="section-body">
-                  TenantFlow solves this from the ground up by making the organization the core
-                  security boundary. Every project, task board, team invitation, file attachment,
-                  webhook, and audit entry belongs exclusively to its workspace—giving leaders full
-                  oversight and teams a calm, focused place to deliver work.
+            <div className="section-intro">
+              <h2 className="section-heading">Built so separate teams stay separate.</h2>
+              <p className="section-lead">
+                When agencies or growing companies share one tool, permissions blur and files get
+                mixed up. TenantFlow keeps every organization cleanly isolated.
+              </p>
+            </div>
+
+            <div className="bento-grid">
+              <div className="bento-card bento-dark">
+                <ShieldCheck size={22} />
+                <h3>Strict Organization Boundaries</h3>
+                <p>
+                  Every project, task board, file, and activity entry is scoped strictly to its
+                  organization—never visible across workspaces.
                 </p>
               </div>
-
-              <div className="purpose-highlights">
-                <div className="purpose-card purpose-card-accent">
-                  <ShieldCheck size={20} />
-                  <h3>Zero Cross-Tenant Leakage</h3>
-                  <p>
-                    Every request is verified against active organization membership so data from
-                    one workspace is never visible to another.
-                  </p>
-                </div>
-                <div className="purpose-card">
-                  <CreditCard size={20} />
-                  <h3>Built for Real Operations</h3>
-                  <p>
-                    Combines day-to-day project execution with administrative essentials: team
-                    governance, billing plans, and automated integrations.
-                  </p>
-                </div>
+              <div className="bento-card bento-yellow">
+                <Users size={22} />
+                <h3>Instant Workspace Switching</h3>
+                <p>
+                  Belong to multiple organizations with one login and switch contexts in a single
+                  click.
+                </p>
+              </div>
+              <div className="bento-card bento-white">
+                <History size={22} />
+                <h3>Complete Accountability</h3>
+                <p>
+                  Every invitation, role change, and project update is recorded in your
+                  organization&apos;s activity log.
+                </p>
               </div>
             </div>
           </section>
@@ -298,9 +400,9 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           {/* Core Capabilities */}
           <section id="capabilities" className="landing-section">
             <div className="section-intro">
-              <h2 className="section-heading">Everything a multi-tenant team needs</h2>
+              <h2 className="section-heading">Everything your team needs in one place.</h2>
               <p className="section-lead">
-                Six integrated modules designed to work together seamlessly from day one.
+                Six focused tools working together—no bloat, no steep learning curve.
               </p>
             </div>
 
@@ -323,11 +425,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           {/* How It Works */}
           <section id="workflow" className="landing-section">
             <div className="section-intro">
-              <h2 className="section-heading">From sign-up to organized delivery</h2>
-              <p className="section-lead">
-                A clear four-step workflow that scales cleanly across one team or dozens of client
-                organizations.
-              </p>
+              <h2 className="section-heading">Up and running in four steps.</h2>
             </div>
 
             <div className="workflow-grid">
@@ -346,24 +444,24 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             <div className="security-band">
               <div className="security-band-header">
                 <div>
-                  <h2 className="security-heading">Security and governance by default</h2>
+                  <h2 className="security-heading">Clear permissions for every teammate.</h2>
                   <p className="security-lead">
-                    Designed to protect sensitive organizational data with strict role boundaries,
-                    hardened session management, and transparent audit logging.
+                    Assign the exact level of access each person needs—from full workspace
+                    ownership to read-only client visibility.
                   </p>
                 </div>
                 <div className="security-pillars">
                   <div className="security-pillar">
                     <Lock size={16} />
-                    <span>Encrypted password hashing &amp; protected sessions</span>
+                    <span>Encrypted accounts &amp; protected sessions</span>
                   </div>
                   <div className="security-pillar">
                     <KeyRound size={16} />
-                    <span>Automatic session rotation &amp; reuse protection</span>
+                    <span>Email invitations with one-click acceptance</span>
                   </div>
                   <div className="security-pillar">
                     <CheckCircle2 size={16} />
-                    <span>Safe duplicate-request handling &amp; abuse throttling</span>
+                    <span>Server-enforced permissions on every action</span>
                   </div>
                 </div>
               </div>
@@ -384,11 +482,10 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             <div className="landing-cta-card">
               <div>
                 <h2 className="section-heading" style={{ marginBottom: 8 }}>
-                  Ready to launch your workspace?
+                  Ready to organize your teams?
                 </h2>
                 <p className="section-lead" style={{ margin: 0 }}>
-                  Create an account to set up your first isolated organization and start managing
-                  projects right away.
+                  Create your account and launch your first workspace in under a minute.
                 </p>
               </div>
               <div className="hero-cta-row">
@@ -397,7 +494,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                   className="btn btn-primary hero-cta-primary"
                   onClick={() => openAuth("register")}
                 >
-                  Create account
+                  Get started
                   <ArrowRight size={16} />
                 </button>
                 <button
@@ -421,7 +518,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               <span>TenantFlow</span>
             </div>
             <p className="landing-footer-copy">
-              Multi-tenant workspace platform for isolated teams, projects, and governance.
+              Isolated workspaces, Kanban boards, and team permissions.
             </p>
           </div>
         </footer>
