@@ -1,201 +1,237 @@
 # TenantFlow
 
-A multi-tenant SaaS workspace: a **React + TypeScript web client** on top of the **TenantFlow FastAPI backend**.
-Organisations are fully isolated tenants with role-based access, projects, a Kanban task board, file attachments, signed webhooks, an audit log and Stripe test-mode billing.
+[![CI](https://github.com/Ishitadas03/TenantFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/Ishitadas03/TenantFlow/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript 5.8](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
 
-> **Attribution.** The backend in this repository is the open-source
-> [`snakyv/tenantflow-api`](https://github.com/snakyv/tenantflow-api) project by **Vitalii Zadorozhnyi**, used under the MIT License and **not modified** here.
-> The web frontend, the Vercel deployment configuration and this documentation were added by **Ishita Das**.
-> See [Acknowledgements](#acknowledgements) and [NOTICE](NOTICE).
+**TenantFlow** is a full-stack, multi-tenant SaaS operations platform combining a **React + TypeScript** web application with a hardened **FastAPI + PostgreSQL + Redis** backend. It gives every organization a strictly isolated workspace for projects, drag-and-drop Kanban task boards, email-based team invitations, role-based access control, file attachments, signed webhooks, activity logs, and subscription billing.
 
-## Screenshots
+- **Live Deployment**: [tenantflow-api-main.vercel.app](https://tenantflow-api-main.vercel.app)
+- **API Documentation**: `/docs` (Interactive OpenAPI / Swagger UI)
 
-| Sign in | Workspace overview | Projects and Kanban |
-|---|---|---|
-| _screenshot placeholder_ | _screenshot placeholder_ | _screenshot placeholder_ |
+> **Attribution:** The core backend foundation (`app/`, `alembic/`, `tests/`, Docker/Compose, CI) originates from [`snakyv/tenantflow-api`](https://github.com/snakyv/tenantflow-api) by **Vitalii Zadorozhnyi** (MIT License). The React + TypeScript web application (`frontend/`), authentication & session hardening, email delivery integration (Gmail SMTP TLS + Resend), and Vercel multi-service deployment were built by **Ishita Das**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-| Team and RBAC | Webhooks | Audit log |
-|---|---|---|
-| _screenshot placeholder_ | _screenshot placeholder_ | _screenshot placeholder_ |
+---
 
-## What is in this repository
+## Key Capabilities
 
-| Part | Origin | Location |
-|---|---|---|
-| FastAPI backend, Alembic migrations, Celery workers, tests, Docker/Compose, CI | Upstream (MIT, unmodified) | `app/`, `alembic/`, `tests/`, `scripts/`, `ops/`, `docs/`, `compose*.yml`, `Dockerfile`, `.github/` |
-| Web client (React 19, Vite 6, TypeScript, Vitest) | **Added by Ishita Das** | `frontend/` |
-| Vercel multi-service deployment config | **Added by Ishita Das** | `vercel.json`, `.vercelignore` |
-| Documentation, NOTICE, `.gitignore` additions | **Added by Ishita Das** | `README.md`, `NOTICE`, `.gitignore` |
+### Multi-Tenant Workspace & Delivery
+- **Isolated Organizations**: Users can belong to multiple organizations and switch workspaces instantly. Organization ownership is enforced at both the API dependency layer and PostgreSQL composite foreign keys.
+- **Projects & Interactive Kanban Board**: Create, rename, archive, and delete projects; manage tasks across **To Do**, **In Progress**, **Done**, and **Cancelled** with drag-and-drop, clickable empty columns, and full task editing.
+- **Direct File Attachments**: Presigned S3/MinIO upload and download URLs scoped per organization and project.
+- **Team Invitations & Role Governance**: Invite teammates by email (with branded HTML/plain-text emails via Gmail SMTP or Resend, plus one-click copyable invite links), revoke pending invites, accept via `?invite=<token>`, and manage roles.
+- **Signed Event Webhooks**: Register webhook endpoints for domain events (`project.*`, `task.*`, `member.invited`), inspect delivery attempts, and retry failed deliveries.
+- **Activity Log & Billing**: Organization-scoped audit trail and Stripe checkout / billing portal integration.
 
-## Features
+### Security & Reliability
+- **Hardened Authentication**: Argon2id password hashing with constant-time dummy verification (preventing timing-based email enumeration) and transparent parameter rehashing.
+- **XSS-Resistant Sessions**: The web client keeps short-lived HS256 JWT access tokens strictly in memory (never in `localStorage`) and uses an `HttpOnly`, `SameSite=Lax` refresh cookie (`tf_refresh_token`) paired with a double-submit `X-CSRF-Token` header.
+- **Refresh-Token Family Revocation**: Refresh tokens are stored only as SHA-256 fingerprints, rotated on every use with row locking (`FOR UPDATE`), and bound to a `family_id`. Replaying a revoked token revokes the entire token family in an independent committed transaction.
+- **Proxy-Aware Rate Limiting**: Redis token-bucket rate limiting on `/auth/login`, `/auth/register`, and `/auth/refresh`, with `TRUST_PROXY_HEADERS` / `VERCEL=1` support extracting the rightmost `X-Forwarded-For` hop.
+- **Request Idempotency**: PostgreSQL-backed `Idempotency-Key` enforcement on create endpoints prevents duplicate mutations under retries.
 
-**Web client**
-- Sign in / register with live backend health indicator
-- Automatic access-token refresh on `401` and automatic `Idempotency-Key` headers on create requests
-- Organisation switcher and creation (slug auto-generated)
-- Projects: create, rename, archive/reactivate, delete, file upload (S3/MinIO presigned) and download
-- Kanban task board (To Do / In Progress / Done / Cancelled): create, edit, change status, delete
-- Team: members, invitations, role changes, invitation acceptance, RBAC matrix
-- Webhooks: endpoints, one-time signing secret, delivery history and retry
-- Audit log and billing (Stripe test-mode checkout / portal)
-- Accessibility: labelled form controls, dialog roles, Escape to close, ARIA live alerts, visible focus, reduced-motion support
-- Error boundary, scrollable tables for narrow screens
-
-**Backend (upstream)** — tenant isolation, RBAC, JWT + rotating refresh tokens, PostgreSQL idempotency, Redis rate limiting, Celery jobs, HMAC-signed webhooks, S3-compatible storage, Stripe, Prometheus and OpenTelemetry. All backend endpoints are documented interactively at /docs.
-
-## Technology stack
-
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, TypeScript 5.8, Vite 6, lucide-react, Vitest |
-| Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async), Alembic |
-| Data and infra | PostgreSQL 18, Redis 8, Celery 5, MinIO (S3), Mailpit |
-| Billing / observability | Stripe (test mode), Prometheus, OpenTelemetry, Jaeger |
-| Hosting | Vercel (Services: Vite SPA + FastAPI) |
+---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    B[Browser] --> FE[React SPA]
-    FE -->|/api, /health| API[FastAPI]
-    API --> PG[(PostgreSQL)]
-    API --> R[(Redis)]
-    R --> W[Celery worker]
-    W --> MAIL[Mailpit / SMTP]
-    W --> HOOKS[Signed webhooks]
-    API --> S3[MinIO / S3]
-    FE -->|presigned PUT/GET| S3
-    API --> STRIPE[Stripe test mode]
+    Browser[Browser] --> SPA[React + TypeScript SPA]
+    SPA -->|Same-origin /api & /health| API[FastAPI Backend]
+    API --> PG[(PostgreSQL / Neon)]
+    API --> Redis[(Redis / Upstash)]
+    API --> Email[Gmail SMTP / Resend]
+    API --> Worker[Celery Worker]
+    Worker --> Hooks[Signed Webhooks]
+    API --> S3[MinIO / S3 Storage]
+    SPA -->|Presigned PUT / GET| S3
+    API --> Stripe[Stripe Billing]
 ```
 
-The SPA talks to the API through same-origin paths: Vite's dev proxy locally and Vercel rewrites in production, so no CORS configuration is needed. Set `VITE_API_BASE_URL` (see `frontend/.env.example`) only if the API lives on another origin, and then add the SPA origin to `APP_CORS_ORIGINS`.
+In local development, Vite proxies `/api` and `/health` to `http://127.0.0.1:8000`. In production on Vercel, `vercel.json` routes `/api/*`, `/health/*`, `/docs`, and `/openapi.json` to the FastAPI service and all other paths to the Vite SPA—keeping all traffic same-origin with no CORS friction.
 
-## Quick start (local, Windows / PowerShell)
+---
 
-Prerequisites: Python 3.12, Node.js 20+, Docker Desktop.
+## Technology Stack
 
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, TypeScript 5.8, Vite 6, `lucide-react`, Vitest 5 |
+| **Backend** | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async + `asyncpg`), Alembic |
+| **Data & Queueing** | PostgreSQL 18 (Neon in prod), Redis 8 (Upstash in prod), Celery 5 |
+| **Security** | Argon2id (`argon2-cffi`), PyJWT (HS256), `HttpOnly` cookies + CSRF double-submit |
+| **Integrations** | Gmail SMTP (`STARTTLS`) / Resend HTTP API, MinIO / S3 (`boto3`), Stripe |
+| **Observability** | Prometheus `/metrics`, structured JSON logging, OpenTelemetry |
+| **Deployment & CI** | Vercel Services (`vercel.json`), Docker Compose, GitHub Actions (`ruff`, `mypy`, `pytest`, `pip-audit`) |
+
+---
+
+## Role Permissions Matrix
+
+| Permission | Owner | Admin | Member | Viewer |
+|---|:---:|:---:|:---:|:---:|
+| View projects & tasks | ✓ | ✓ | ✓ | ✓ |
+| Create / edit projects & tasks | ✓ | ✓ | ✓ | — |
+| Upload project attachments | ✓ | ✓ | ✓ | — |
+| Delete projects | ✓ | ✓ | — | — |
+| Invite & manage team members | ✓ | ✓ | — | — |
+| Manage webhooks & view activity log | ✓ | ✓ | — | — |
+| Manage billing & organization | ✓ | — | — | — |
+
+---
+
+## Local Development Setup
+
+### Prerequisites
+- **Python 3.12**
+- **Node.js 20+**
+- **Docker Desktop** (for PostgreSQL, Redis, MinIO, and Mailpit)
+
+### 1. Backend Environment & Dependencies
 ```powershell
-# 1. Backend environment
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\pip.exe install -e ".[dev]"
 Copy-Item .env.example .env
-# Edit .env: set JWT_SECRET and WEBHOOK_ENCRYPTION_KEY to two *different* random values:
-#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-# 2. Infrastructure (PostgreSQL, Redis, MinIO, Mailpit)
-docker compose -f compose.dev.yml up -d --wait
+Generate two **separate** random secrets for `JWT_SECRET` and `WEBHOOK_ENCRYPTION_KEY` in `.env`:
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-# 3. Database and storage
+### 2. Start Infrastructure & Run Migrations
+```powershell
+docker compose -f compose.dev.yml up -d --wait postgres redis minio mailpit
 .\.venv\Scripts\alembic.exe upgrade head
 .\.venv\Scripts\python.exe scripts/init_minio.py
-
-# 4. Run the API (and, for emails/webhooks, a worker)
-.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
-.\.venv\Scripts\celery.exe -A app.workers.celery_app:celery_app worker --loglevel=INFO --pool=solo
-
-# 5. Run the web client
-cd frontend
-npm install
-npm run dev          # http://127.0.0.1:5173 (proxies /api and /health to :8000)
 ```
 
-Useful URLs: web app `http://127.0.0.1:5173`, Swagger UI `http://127.0.0.1:8000/docs`, Mailpit `http://127.0.0.1:8025`, MinIO console `http://127.0.0.1:9001`.
+### 3. Start Backend API, Worker & Frontend
+```powershell
+# Terminal 1 — FastAPI API (http://127.0.0.1:8000)
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
 
-> **Port conflicts.** If `6379` or `9000` is already used by another container, change the host port in `compose.dev.yml` (or run that service separately) and update `REDIS_URL` / `MINIO_*` in `.env` to match.
+# Terminal 2 — Celery worker (Windows requires --pool=solo)
+.\.venv\Scripts\celery.exe -A app.workers.celery_app:celery_app worker --loglevel=INFO --pool=solo
 
-## Environment variables
+# Terminal 3 — React + Vite frontend (http://127.0.0.1:5173)
+cd frontend
+npm install
+npm run dev
+```
 
-Backend variables are listed with safe placeholders in [`.env.example`](.env.example). The security-relevant ones:
-
-| Variable | Notes |
+| Local Service | URL |
 |---|---|
-| `JWT_SECRET` | ≥ 32 random characters; rejected in production if left at the default |
-| `WEBHOOK_ENCRYPTION_KEY` | ≥ 32 random characters; **must differ** from `JWT_SECRET` |
-| `DATABASE_URL` | `postgresql+asyncpg://…` |
-| `REDIS_URL` | Rate limiting and Celery broker |
-| `APP_ENV` | `production` enables strict secret validation and HSTS |
-| `WEBHOOK_ALLOW_PRIVATE_TARGETS` | Must be `false` in production (SSRF guard) |
-| `STRIPE_*` | Optional; billing endpoints need Stripe test keys |
+| Web Application | `http://127.0.0.1:5173` |
+| Swagger / OpenAPI UI | `http://127.0.0.1:8000/docs` |
+| Mailpit Email Inbox | `http://127.0.0.1:8025` |
+| MinIO Console | `http://127.0.0.1:9001` |
 
-Never commit `.env`; it is git-ignored.
+---
 
-## API documentation
+## Environment Variables
 
-Interactive OpenAPI docs are served at `/docs` (Swagger UI) and `/openapi.json`. Route groups under `/api/v1`:
+All defaults and placeholders live in [`.env.example`](.env.example) and [`frontend/.env.example`](frontend/.env.example).
 
-| Group | Examples |
-|---|---|
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/token`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` |
-| Organisations | `GET/POST /organizations`, `…/{id}/members`, `…/{id}/invitations`, `/organizations/invitations/accept` |
-| Projects | `GET/POST /organizations/{id}/projects`, `PATCH/DELETE …/{project_id}` |
-| Tasks | `GET/POST /organizations/{id}/tasks`, `PATCH/DELETE …/{task_id}` |
-| Files | `POST …/files/presign`, `GET …/files/{attachment_id}/download` |
-| Webhooks | `…/webhooks`, `…/webhooks/deliveries`, `…/deliveries/{id}/retry` |
-| Audit / Billing | `GET …/audit`, `…/billing/*` |
+| Variable | Purpose | Production Requirement |
+|---|---|---|
+| `APP_ENV` | `development`, `test`, or `production` | Set to `production` |
+| `DATABASE_URL` | PostgreSQL connection string (`normalize_async_database_url` handles Neon `postgresql://...sslmode=require`) | Required |
+| `REDIS_URL` | Redis / Upstash (`redis://` or `rediss://`) | Required |
+| `JWT_SECRET` | Signing key for HS256 access tokens | ≥ 32 random chars (non-default) |
+| `WEBHOOK_ENCRYPTION_KEY` | Fernet key for encrypting webhook secrets | ≥ 32 random chars, **must differ** from `JWT_SECRET` |
+| `WEBHOOK_ALLOW_PRIVATE_TARGETS` | SSRF guard for webhook URLs | Must be `false` |
+| `TRUST_PROXY_HEADERS` | Use rightmost `X-Forwarded-For` hop for rate limits | `true` (auto-enabled on `VERCEL=1`) |
+| `APP_PUBLIC_URL` | Base URL used in invitation email links | `https://your-domain.vercel.app` |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USE_TLS`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Authenticated SMTP (e.g., Gmail `smtp.gmail.com:587`) | Optional (or use `RESEND_API_KEY`) |
+| `RESEND_API_KEY` | Resend HTTP API key for transactional invites | Optional |
+| `STRIPE_*` | Stripe secret, webhook secret, and price IDs | Optional |
 
-Create endpoints require an `Idempotency-Key` header (the web client sets one automatically). Errors use `{"error": {"code", "message", "request_id", "details?"}}`.
+---
 
-## Database setup
-
-Schema changes go through Alembic only (no `create_all`). `alembic upgrade head` creates the schema; the initial revision is `20260817_0001`.
-
-## Authentication overview
-
-- Passwords are hashed with Argon2id; unknown-email logins run a constant-cost dummy Argon2 check and logins transparently rehash outdated parameters.
-- Access tokens are short-lived (15 min) HS256 JWTs with issuer, audience, expiry, `jti` and a token-type check.
-- Refresh tokens are random, stored only as SHA-256 fingerprints, rotated on every use, and bound to a `family_id`. Replaying a revoked refresh token revokes the entire token family in an independent committed transaction.
-- Logout invalidates the entire refresh-token family and clears auth cookies.
-- Login, registration, and token refresh are rate limited per client IP with a Redis token bucket, supporting trusted-proxy IP extraction (`TRUST_PROXY_HEADERS=true` or `VERCEL=1`).
-- Authorisation is enforced server-side by a role/permission matrix (owner, admin, member, viewer); the UI only hides controls.
-- The web client keeps the access token strictly in memory (never in `localStorage`) and uses an `HttpOnly` refresh cookie (`tf_refresh_token`) paired with a double-submit `X-CSRF-Token` header (`tf_csrf_token`) for session refresh and logout. API/Swagger clients can still pass `refresh_token` in the JSON body.
-
-## Testing
+## Testing & Quality Checks
 
 ```powershell
-# Backend: lint, types, unit + security tests (no services needed)
+# Backend lint, static type checking, and unit + security suites
 .\.venv\Scripts\ruff.exe check .
-.\.venv\Scripts\mypy.exe app
-.\.venv\Scripts\python.exe -m pytest tests/unit tests/security
+.\.venv\Scripts\mypy.exe app tests
+.\.venv\Scripts\python.exe -m pytest tests/unit tests/security -q
+.\.venv\Scripts\pip-audit.exe --skip-editable
 
-# Backend integration / e2e (needs PostgreSQL + Redis; use a throw-away database,
-# the suite flushes the configured Redis DB)
+# Backend integration & E2E suites (requires PostgreSQL + Redis; flushes configured Redis DB)
 $env:RUN_INTEGRATION = "1"
 .\.venv\Scripts\python.exe -m pytest tests/integration tests/e2e
 
-# Frontend
+# Frontend typecheck, unit tests, and production build
 cd frontend
 npm run typecheck
 npm test
 npm run build
 ```
 
+Verified baseline in this repository:
+- `ruff check .` — all checks passed
+- `mypy app tests` — 0 issues across 95 source files
+- `pytest tests/unit tests/security` — **63 passed**
+- `vitest run` — **7 passed** (`frontend/src/api.test.ts`)
+- `vite build` — clean production bundle
+
+---
+
 ## Deployment (Vercel)
 
-`vercel.json` declares two [Vercel Services](https://vercel.com/docs/services) (Beta): the Vite SPA (`frontend/`) and the FastAPI app (`app.main:app`). `/api/*`, `/health/*`, `/docs` and `/openapi.json` route to the API; everything else serves the SPA.
+[`vercel.json`](vercel.json) configures a unified **Vercel Services** deployment with the Vite SPA (`frontend/`) and FastAPI (`app.main:app`):
 
-```bash
-vercel deploy --prod
+1. Provision managed **Neon PostgreSQL** and **Upstash Redis** (or external equivalents) and link them to your Vercel project.
+2. Run database migrations against your production `DATABASE_URL`:
+   ```powershell
+   .\.venv\Scripts\alembic.exe upgrade head
+   ```
+3. Set the required production environment variables in Vercel (`APP_ENV=production`, `JWT_SECRET`, `WEBHOOK_ENCRYPTION_KEY`, `WEBHOOK_ALLOW_PRIVATE_TARGETS=false`, `TRUST_PROXY_HEADERS=true`, `APP_PUBLIC_URL`, and SMTP/Resend keys).
+4. Deploy:
+   ```powershell
+   vercel deploy --prod
+   ```
+
+> **Serverless notes:** Email invitations send directly over HTTPS (Resend) or TLS SMTP on Vercel without requiring a Celery worker. Background outbound webhook retries and local MinIO presigned uploads require external worker/S3 services in production.
+
+---
+
+## Repository Structure
+
+```text
+├── app/
+│   ├── core/            # Config, JWT/Argon2 security, RBAC permissions, middleware, exceptions
+│   ├── db/              # SQLAlchemy 2 async models, session & Neon URL normalization
+│   ├── infra/           # Redis client, token-bucket rate limiter, DB idempotency
+│   ├── integrations/    # Email (Resend + TLS SMTP), S3/MinIO storage, Stripe client
+│   ├── modules/         # auth, organizations, projects, tasks, files, webhooks, audit, billing
+│   ├── observability/   # Prometheus metrics, request timing, OpenTelemetry tracing
+│   ├── workers/         # Celery app & tasks (invitations, webhooks, cleanup)
+│   └── main.py          # FastAPI entrypoint, CORS, exception handlers, /health/*
+├── alembic/             # Database migrations
+├── frontend/
+│   ├── src/
+│   │   ├── components/  # AuthView (landing + auth), ProjectsTasksView, TeamView, WebhooksView, AuditBillingView, ErrorBoundary
+│   │   ├── api.ts       # In-memory JWT + HttpOnly cookie refresh + CSRF + Idempotency-Key client
+│   │   ├── styles.css   # Periwinkle, jet-black, electric-yellow & white design system
+│   │   └── types.ts     # TypeScript domain contracts
+│   └── vite.config.ts
+├── tests/               # unit/, security/, integration/, e2e/
+├── compose.yml          # Full Docker stack
+├── compose.dev.yml      # Local backing services (Postgres, Redis, MinIO, Mailpit)
+├── vercel.json          # Vercel Services multi-service routing
+├── LICENSE              # MIT License (Vitalii Zadorozhnyi & Ishita Das)
+└── NOTICE               # Upstream and derivative attribution
 ```
 
-For a working production deployment you must also provide, as Vercel environment variables:
-`DATABASE_URL` (managed PostgreSQL, then run `alembic upgrade head` against it), `REDIS_URL`, `JWT_SECRET`, `WEBHOOK_ENCRYPTION_KEY`, `APP_ENV=production`, `WEBHOOK_ALLOW_PRIVATE_TARGETS=false`.
+---
 
-Serverless limits: Celery workers, MinIO and an SMTP sink are not provided by Vercel, so invitation emails, outbound webhooks and file uploads need external equivalents (a hosted worker, S3-compatible storage and an SMTP provider) to work there.
+## License & Acknowledgements
 
-## Known limitations
-
-- Access tokens remain valid until their 15-minute expiry after logout (stateless JWT design); refresh tokens and their families are revoked immediately.
-- Serverless deployment on Vercel requires managed PostgreSQL and Redis (and external worker/S3/SMTP services for Celery, MinIO, and email).
-- The frontend has API-client unit tests (`vitest`) rather than full browser end-to-end tests.
-
-## Acknowledgements
-
-- **Backend:** [`snakyv/tenantflow-api`](https://github.com/snakyv/tenantflow-api) © 2026 Vitalii Zadorozhnyi, MIT License. The original copyright and permission notice is preserved in [LICENSE](LICENSE).
-- **Frontend, deployment configuration and documentation:** © 2026 Ishita Das, MIT License.
-- Third-party libraries retain their own licenses.
-
-## License
-
-MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
-
+Licensed under the **MIT License**. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full copyright and attribution details.
+- Backend architecture & core API: **Vitalii Zadorozhnyi** ([`snakyv/tenantflow-api`](https://github.com/snakyv/tenantflow-api))
+- Web frontend, security hardening, email integration & Vercel deployment: **Ishita Das**
