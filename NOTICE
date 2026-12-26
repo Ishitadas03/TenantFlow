@@ -1,0 +1,23 @@
+TenantFlow
+==========
+
+This project is a derivative work.
+
+Backend (everything under app/, alembic/, tests/, scripts/, ops/, docs/, the
+Docker/Compose files, pyproject.toml and the GitHub workflows) originates from
+"tenantflow-api" by Vitalii Zadorozhnyi:
+
+    https://github.com/snakyv/tenantflow-api
+
+It is licensed under the MIT License, Copyright (c) 2026 Vitalii Zadorozhnyi.
+The original copyright and permission notice is preserved unchanged in LICENSE.
+
+Additions and modifications by Ishita Das (also MIT):
+
+    - frontend/            React + Vite + TypeScript web client
+    - vercel.json, .vercelignore   Vercel multi-service deployment configuration
+    - README.md            reorganised documentation (upstream technical
+                           documentation retained below the new sections)
+
+Third-party libraries are used under their own licenses; see each package's
+metadata (pyproject.toml, frontend/package.json).

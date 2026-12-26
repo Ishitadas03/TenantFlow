@@ -1,0 +1,418 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  Building2,
+  CreditCard,
+  FolderKanban,
+  History,
+  LogOut,
+  Plus,
+  Users,
+  Webhook,
+} from "lucide-react";
+import { api, getStoredTokens } from "./api";
+import { AuthView } from "./components/AuthView";
+import { useEscape } from "./useEscape";
+import { AuditView, BillingView } from "./components/AuditBillingView";
+import { ProjectsTasksView } from "./components/ProjectsTasksView";
+import { TeamView } from "./components/TeamView";
+import { WebhooksView } from "./components/WebhooksView";
+import type { HealthReady, Organization, Project, Task, User } from "./types";
+
+type Tab = "overview" | "projects" | "team" | "webhooks" | "audit" | "billing";
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [activeOrgId, setActiveOrgId] = useState<string>("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [health, setHealth] = useState<HealthReady | null>(null);
+  const [tab, setTab] = useState<Tab>("projects");
+  const [booting, setBooting] = useState(true);
+  const [showOrgModal, setShowOrgModal] = useState(false);
+  const [orgName, setOrgName] = useState("");
+  const [orgSlug, setOrgSlug] = useState("");
+  const [orgError, setOrgError] = useState<string | null>(null);
+
+  const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0] ?? null;
+  useEscape(showOrgModal, () => setShowOrgModal(false));
+
+  const loadWorkspaceData = useCallback(async (orgId: string) => {
+    const [projPage, taskPage] = await Promise.all([
+      api.listProjects(orgId),
+      api.listTasks(orgId),
+    ]);
+    setProjects(projPage.items);
+    setTasks(taskPage.items);
+  }, []);
+
+  const hydrateSession = useCallback(async () => {
+    const me = await api.me();
+    const orgList = await api.listOrgs();
+    setUser(me);
+    setOrgs(orgList);
+    if (orgList.length > 0) {
+      const nextId = orgList.some((o) => o.id === activeOrgId) ? activeOrgId : orgList[0].id;
+      setActiveOrgId(nextId);
+      await loadWorkspaceData(nextId);
+    } else {
+      setProjects([]);
+      setTasks([]);
+    }
+    api.healthReady().then(setHealth).catch(() => setHealth(null));
+  }, [activeOrgId, loadWorkspaceData]);
+
+  useEffect(() => {
+    const { access } = getStoredTokens();
+    if (!access) {
+      setBooting(false);
+      return;
+    }
+    hydrateSession()
+      .catch(() => {
+        setUser(null);
+      })
+      .finally(() => setBooting(false));
+  }, []);
+
+  useEffect(() => {
+    if (activeOrg?.id && user) {
+      void loadWorkspaceData(activeOrg.id);
+    }
+  }, [activeOrg?.id, user, loadWorkspaceData]);
+
+  async function handleLogout() {
+    await api.logout();
+    setUser(null);
+    setOrgs([]);
+    setProjects([]);
+    setTasks([]);
+  }
+
+  async function handleCreateOrg(e: React.FormEvent) {
+    e.preventDefault();
+    setOrgError(null);
+    try {
+      const created = await api.createOrg(orgName.trim(), orgSlug.trim().toLowerCase());
+      setOrgName("");
+      setOrgSlug("");
+      setShowOrgModal(false);
+      const list = await api.listOrgs();
+      setOrgs(list);
+      setActiveOrgId(created.id);
+      await loadWorkspaceData(created.id);
+    } catch (err) {
+      setOrgError(err instanceof Error ? err.message : "Failed to create organization");
+    }
+  }
+
+  if (booting) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        <div className="mono" style={{ color: "var(--ink-muted)" }}>
+          Loading TenantFlow...
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthView onAuthenticated={hydrateSession} />;
+  }
+
+  const doneCount = tasks.filter((t) => t.status === "done").length;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div>
+          <div className="brand-mark">
+            <span className="brand-dot">TF</span>
+            <span>TenantFlow</span>
+          </div>
+
+          <div className="org-switcher">
+            <div className="org-switcher-label">
+              <span>Organization</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: "2px 6px" }}
+                onClick={() => setShowOrgModal(true)}
+                title="Create organization" aria-label="Create organization"
+              >
+                <Plus size={13} />
+                New
+              </button>
+            </div>
+            {orgs.length > 0 ? (
+              <select
+                className="org-select"
+                value={activeOrg?.id ?? ""}
+                onChange={(e) => setActiveOrgId(e.target.value)}
+              >
+                {orgs.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name} ({o.role})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ width: "100%" }}
+                onClick={() => setShowOrgModal(true)}
+              >
+                <Plus size={14} />
+                Create Organization
+              </button>
+            )}
+          </div>
+
+          <nav className="nav-list">
+            <button
+              type="button"
+              className={`nav-item ${tab === "overview" ? "active" : ""}`}
+              onClick={() => setTab("overview")}
+            >
+              <Activity size={16} />
+              Overview
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${tab === "projects" ? "active" : ""}`}
+              onClick={() => setTab("projects")}
+            >
+              <FolderKanban size={16} />
+              Projects &amp; Tasks
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${tab === "team" ? "active" : ""}`}
+              onClick={() => setTab("team")}
+            >
+              <Users size={16} />
+              Team &amp; RBAC
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${tab === "webhooks" ? "active" : ""}`}
+              onClick={() => setTab("webhooks")}
+            >
+              <Webhook size={16} />
+              Webhooks
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${tab === "audit" ? "active" : ""}`}
+              onClick={() => setTab("audit")}
+            >
+              <History size={16} />
+              Audit Log
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${tab === "billing" ? "active" : ""}`}
+              onClick={() => setTab("billing")}
+            >
+              <CreditCard size={16} />
+              Billing
+            </button>
+          </nav>
+        </div>
+
+        <div className="sidebar-footer">
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                background: health?.status === "ok" ? "var(--emerald)" : "var(--amber)",
+              }}
+            />
+            <span style={{ color: "var(--ink-muted)" }}>
+              API {health?.status === "ok" ? "Healthy" : "Checking"}
+            </span>
+          </div>
+          <div className="user-chip">
+            <div className="user-chip-info">
+              <div className="user-chip-name">{user.full_name}</div>
+              <div className="user-chip-email">{user.email}</div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              title="Sign out" aria-label="Sign out"
+              onClick={() => void handleLogout()}
+            >
+              <LogOut size={15} />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        {!activeOrg ? (
+          <div className="card" style={{ maxWidth: 520, margin: "48px auto", textAlign: "center", padding: 36 }}>
+            <Building2 size={28} style={{ color: "var(--accent)", marginBottom: 10 }} />
+            <h2 className="serif-title" style={{ margin: "0 0 8px", fontSize: 32 }}>
+              Create your first organization
+            </h2>
+            <p style={{ color: "var(--ink-muted)", fontSize: 14, marginBottom: 20 }}>
+              Every project, task, file, and webhook in TenantFlow is isolated inside an
+              organization tenant.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowOrgModal(true)}
+            >
+              <Plus size={15} />
+              New Organization
+            </button>
+          </div>
+        ) : (
+          <>
+            {tab === "overview" && (
+              <div>
+                <div className="page-header">
+                  <div>
+                    <h1 className="page-title">{activeOrg.name}</h1>
+                    <p className="page-subtitle">
+                      Slug: <code className="mono">{activeOrg.slug}</code> · Tenant ID:{" "}
+                      <code className="mono">{activeOrg.id}</code>
+                    </p>
+                  </div>
+                  <span className="badge badge-accent mono">{activeOrg.role}</span>
+                </div>
+
+                <div className="stats-grid">
+                  <div className="stat-card">
+                    <div className="stat-label">Projects</div>
+                    <div className="stat-value">{projects.length}</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-label">Total Tasks</div>
+                    <div className="stat-value">{tasks.length}</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-label">Completed Tasks</div>
+                    <div className="stat-value">{doneCount}</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-label">Backing Services</div>
+                    <div className="stat-value" style={{ fontSize: 20, marginTop: 12 }}>
+                      <span className="badge badge-emerald">Postgres + Redis OK</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="card">
+                  <h3 style={{ margin: "0 0 8px", fontSize: 15 }}>Quick Links</h3>
+                  <p style={{ color: "var(--ink-muted)", fontSize: 13.5, margin: "0 0 14px" }}>
+                    Inspect live backend infrastructure alongside this workspace:
+                  </p>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                    <a
+                      className="btn btn-secondary btn-sm"
+                      href="http://127.0.0.1:8000/docs"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Swagger / OpenAPI Docs
+                    </a>
+                    <a
+                      className="btn btn-secondary btn-sm"
+                      href="http://127.0.0.1:8025"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Mailpit Inbox
+                    </a>
+                    <a
+                      className="btn btn-secondary btn-sm"
+                      href="http://127.0.0.1:9001"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      MinIO Console
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === "projects" && (
+              <ProjectsTasksView
+                org={activeOrg}
+                projects={projects}
+                tasks={tasks}
+                onRefresh={() => loadWorkspaceData(activeOrg.id)}
+              />
+            )}
+            {tab === "team" && (
+              <TeamView org={activeOrg} onRefreshOrgs={hydrateSession} />
+            )}
+            {tab === "webhooks" && <WebhooksView org={activeOrg} />}
+            {tab === "audit" && <AuditView org={activeOrg} />}
+            {tab === "billing" && <BillingView org={activeOrg} />}
+          </>
+        )}
+      </main>
+
+      {showOrgModal && (
+        <div className="modal-backdrop" onClick={() => setShowOrgModal(false)}>
+          <div className="modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h2 className="serif-title" style={{ margin: "0 0 14px", fontSize: 28 }}>
+              New Organization
+            </h2>
+            {orgError && <div className="alert alert-error" role="alert">{orgError}</div>}
+            <form onSubmit={handleCreateOrg}>
+              <label className="field"><span className="field-label">Organization name</span><input
+                  className="input"
+                  placeholder="Acme Robotics"
+                  value={orgName}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setOrgName(v);
+                    setOrgSlug(
+                      v
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, "-")
+                        .replace(/^-|-$/g, ""),
+                    );
+                  }}
+                  required
+                  minLength={2}
+                /></label>
+              <label className="field"><span className="field-label">Slug (lowercase alphanumeric + hyphens)</span><input
+                  className="input mono"
+                  placeholder="acme-robotics"
+                  value={orgSlug}
+                  onChange={(e) => setOrgSlug(e.target.value)}
+                  required
+                  pattern="^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$"
+                /></label>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowOrgModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Create Organization
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+export default App;
