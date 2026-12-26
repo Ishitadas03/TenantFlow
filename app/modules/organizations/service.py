@@ -104,19 +104,20 @@ async def _dispatch_invitation_email(
     """Deliver invitation email when possible, falling back to a shareable invite token."""
     settings = get_settings()
     on_vercel = os.getenv("VERCEL") == "1"
+    resend_configured = bool(settings.resend_api_key.strip())
     smtp_configured = bool(settings.mail_host) and settings.mail_host not in {"localhost", "127.0.0.1"}
 
     if on_vercel:
-        if not smtp_configured:
+        if not resend_configured and not smtp_configured:
             return "direct_link"
         organization = await session.get(Organization, invitation.organization_id)
         org_name = organization.name if organization is not None else "TenantFlow"
         try:
             await asyncio.to_thread(send_invitation_email, invitation.email, org_name, raw_token)
             return "email_sent"
-        except (OSError, smtplib.SMTPException) as exc:
+        except (OSError, RuntimeError, smtplib.SMTPException) as exc:
             logger.warning(
-                "invitation_smtp_delivery_failed",
+                "invitation_email_delivery_failed",
                 extra={"invitation_id": str(invitation.id), "error": str(exc)},
             )
             return "direct_link"

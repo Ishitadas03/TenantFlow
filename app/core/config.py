@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     mail_host: str = "localhost"
     mail_port: int = 1025
     mail_from: str = "no-reply@tenantflow.local"
+    mail_username: str = ""
+    mail_password: str = ""
+    mail_use_tls: bool = False
+    mail_use_ssl: bool = False
+    resend_api_key: str = ""
+    app_public_url: str = ""
 
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
