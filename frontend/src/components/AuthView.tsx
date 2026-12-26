@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import Lenis from "lenis";
 import { Lottie } from "lottie-react";
 import {
   ArrowLeft,
@@ -162,21 +161,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
       return;
     }
 
-    // 1. Lenis smooth inertia scroll synced with GSAP ticker + ScrollTrigger
-    const lenis = new Lenis({
-      duration: 1.15,
-      smoothWheel: true,
-      touchMultiplier: 1.5,
-    });
-    lenis.on("scroll", ScrollTrigger.update);
-
-    const tick = (time: number) => {
-      lenis.raf(time * 1000);
-    };
-    gsap.ticker.add(tick);
-    gsap.ticker.lagSmoothing(0);
-
-    // 2. GSAP ScrollTrigger timelines
+    // GSAP ScrollTrigger timelines (native browser scrolling)
     const ctx = gsap.context(() => {
       // Hero entrance reveal
       gsap.fromTo(
@@ -285,8 +270,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
 
     return () => {
       ctx.revert();
-      gsap.ticker.remove(tick);
-      lenis.destroy();
     };
   }, [screen]);
 
