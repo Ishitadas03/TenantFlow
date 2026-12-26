@@ -66,6 +66,7 @@ async def test_refresh_token_reuse_triggers_persisted_family_revocation() -> Non
             await rotate_refresh_token(session, "reused-token")
 
     revoke_persisted.assert_awaited_once()
+    assert revoke_persisted.await_args is not None
     called_family_id, _ = revoke_persisted.await_args.args
     assert called_family_id == family_id
 
@@ -85,6 +86,7 @@ async def test_logout_revokes_entire_token_family() -> None:
         await revoke_refresh_token(session, "active-token")
 
     revoke_fam.assert_awaited_once()
+    assert revoke_fam.await_args is not None
     called_session, called_family_id, _ = revoke_fam.await_args.args
     assert called_session is session
     assert called_family_id == family_id
