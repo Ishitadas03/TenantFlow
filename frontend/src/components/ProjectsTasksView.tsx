@@ -48,7 +48,10 @@ export function ProjectsTasksView({
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDesc, setTaskDesc] = useState("");
   const [taskPriority, setTaskPriority] = useState<TaskPriority>("medium");
+  const [taskStatus, setTaskStatus] = useState<TaskStatus>("todo");
   const [taskProjectId, setTaskProjectId] = useState<string>("");
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
@@ -111,14 +114,18 @@ export function ProjectsTasksView({
     setBusy(true);
     setError(null);
     try {
-      await api.createTask(org.id, {
+      const created = await api.createTask(org.id, {
         project_id: targetProject,
         title: taskTitle.trim(),
         description: taskDesc.trim() || undefined,
         priority: taskPriority,
       });
+      if (taskStatus !== "todo") {
+        await api.updateTask(org.id, created.id, { status: taskStatus });
+      }
       setTaskTitle("");
       setTaskDesc("");
+      setTaskStatus("todo");
       setShowTaskModal(false);
       await onRefresh();
     } catch (err) {
@@ -126,6 +133,17 @@ export function ProjectsTasksView({
     } finally {
       setBusy(false);
     }
+  }
+
+  function openCreateTaskForColumn(status: TaskStatus) {
+    if (!canWrite) return;
+    if (projects.length === 0) {
+      setShowProjectModal(true);
+      return;
+    }
+    setTaskProjectId(selectedProjectId !== "all" ? selectedProjectId : (projects[0]?.id ?? ""));
+    setTaskStatus(status);
+    setShowTaskModal(true);
   }
 
   async function handleStatusChange(taskId: string, status: TaskStatus) {
@@ -248,12 +266,7 @@ export function ProjectsTasksView({
               type="button"
               className="btn btn-primary"
               disabled={projects.length === 0}
-              onClick={() => {
-                setTaskProjectId(
-                  selectedProjectId !== "all" ? selectedProjectId : (projects[0]?.id ?? ""),
-                );
-                setShowTaskModal(true);
-              }}
+              onClick={() => openCreateTaskForColumn("todo")}
             >
               <Plus size={15} />
               New Task
@@ -388,27 +401,76 @@ export function ProjectsTasksView({
         {COLUMNS.map((col) => {
           const colTasks = visibleTasks.filter((t) => t.status === col.key);
           return (
-            <div key={col.key} className="kanban-col">
+            <div
+              key={col.key}
+              className={`kanban-col ${dragOverCol === col.key ? "is-drag-over" : ""}`}
+              onDragOver={(e) => {
+                if (!canWrite) return;
+                e.preventDefault();
+                if (dragOverCol !== col.key) setDragOverCol(col.key);
+              }}
+              onDragLeave={() => {
+                if (dragOverCol === col.key) setDragOverCol(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOverCol(null);
+                const id = e.dataTransfer.getData("text/plain") || draggedTaskId;
+                setDraggedTaskId(null);
+                if (id && canWrite) {
+                  const task = tasks.find((t) => t.id === id);
+                  if (task && task.status !== col.key) {
+                    void handleStatusChange(id, col.key);
+                  }
+                }
+              }}
+            >
               <div className="kanban-col-header">
                 <span>{col.label}</span>
-                <span className={`badge ${col.badge}`}>{colTasks.length}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: "2px 6px" }}
+                      title={`Add task to ${col.label}`}
+                      aria-label={`Add task to ${col.label}`}
+                      onClick={() => openCreateTaskForColumn(col.key)}
+                    >
+                      <Plus size={13} />
+                    </button>
+                  )}
+                  <span className={`badge ${col.badge}`}>{colTasks.length}</span>
+                </div>
               </div>
               {colTasks.length === 0 ? (
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "var(--ink-muted)",
-                    padding: "16px 8px",
-                    textAlign: "center",
-                    border: "1px dashed var(--border-strong)",
-                    borderRadius: 8,
-                  }}
-                >
-                  No tasks
-                </div>
+                canWrite ? (
+                  <button
+                    type="button"
+                    className="kanban-empty-btn"
+                    onClick={() => openCreateTaskForColumn(col.key)}
+                  >
+                    <Plus size={14} />
+                    <span>{projects.length === 0 ? "Create a project first" : "Add task"}</span>
+                  </button>
+                ) : (
+                  <div className="kanban-empty-btn is-readonly">No tasks</div>
+                )
               ) : (
                 colTasks.map((task) => (
-                  <div key={task.id} className="task-card">
+                  <div
+                    key={task.id}
+                    className="task-card"
+                    draggable={canWrite}
+                    onDragStart={(e) => {
+                      setDraggedTaskId(task.id);
+                      e.dataTransfer.setData("text/plain", task.id);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedTaskId(null);
+                      setDragOverCol(null);
+                    }}
+                  >
                     <div
                       style={{
                         display: "flex",
@@ -570,6 +632,16 @@ export function ProjectsTasksView({
                   onChange={(e) => setTaskTitle(e.target.value)}
                   required
                 /></label>
+              <label className="field"><span className="field-label">Status</span><select
+                  className="select"
+                  value={taskStatus}
+                  onChange={(e) => setTaskStatus(e.target.value as TaskStatus)}
+                >
+                  <option value="todo">To Do</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="done">Done</option>
+                  <option value="cancelled">Cancelled</option>
+                </select></label>
               <label className="field"><span className="field-label">Priority</span><select
                   className="select"
                   value={taskPriority}
