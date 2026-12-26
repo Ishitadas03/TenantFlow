@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -11,6 +12,7 @@ from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError
 
 _password_hasher = PasswordHasher()
+_DUMMY_PASSWORD_HASH = _password_hasher.hash("tenantflow-dummy-timing-password")
 
 
 def hash_password(password: str) -> str:
@@ -21,6 +23,18 @@ def verify_password(password: str, password_hash: str) -> bool:
     try:
         return _password_hasher.verify(password_hash, password)
     except (VerifyMismatchError, InvalidHash):
+        return False
+
+
+def verify_dummy_password(password: str) -> None:
+    """Spend constant-cost Argon2 time when a login email does not exist."""
+    verify_password(password, _DUMMY_PASSWORD_HASH)
+
+
+def needs_password_rehash(password_hash: str) -> bool:
+    try:
+        return _password_hasher.check_needs_rehash(password_hash)
+    except InvalidHash:
         return False
 
 
@@ -62,3 +76,11 @@ def new_refresh_token() -> str:
 
 def token_fingerprint(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def new_csrf_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def constant_time_equals(left: str, right: str) -> bool:
+    return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))

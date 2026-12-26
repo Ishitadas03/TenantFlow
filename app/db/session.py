@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
@@ -10,10 +11,9 @@ from app.core.config import get_settings
 @lru_cache
 def get_engine() -> AsyncEngine:
     settings = get_settings()
-    if settings.app_env == "test":
-        # Pytest may use separate event loops between tests. A NullPool prevents asyncpg
-        # connections created on one loop from being reused on another while production keeps
-        # normal SQLAlchemy pooling.
+    if settings.app_env == "test" or os.getenv("VERCEL") == "1":
+        # Pytest uses separate event loops between tests, and Vercel Serverless Functions
+        # run in ephemeral isolates where persistent connection pools can exhaust Postgres.
         return create_async_engine(settings.database_url, poolclass=NullPool)
     return create_async_engine(settings.database_url, pool_pre_ping=True)
 

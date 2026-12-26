@@ -142,12 +142,13 @@ Schema changes go through Alembic only (no `create_all`). `alembic upgrade head`
 
 ## Authentication overview
 
-- Passwords are hashed with Argon2id.
+- Passwords are hashed with Argon2id; unknown-email logins run a constant-cost dummy Argon2 check and logins transparently rehash outdated parameters.
 - Access tokens are short-lived (15 min) HS256 JWTs with issuer, audience, expiry, `jti` and a token-type check.
-- Refresh tokens are random, stored only as SHA-256 fingerprints, rotated on every use and revoked on logout.
-- Login is rate limited per client IP with a Redis token bucket.
+- Refresh tokens are random, stored only as SHA-256 fingerprints, rotated on every use, and bound to a `family_id`. Replaying a revoked refresh token revokes the entire token family in an independent committed transaction.
+- Logout invalidates the entire refresh-token family and clears auth cookies.
+- Login, registration, and token refresh are rate limited per client IP with a Redis token bucket, supporting trusted-proxy IP extraction (`TRUST_PROXY_HEADERS=true` or `VERCEL=1`).
 - Authorisation is enforced server-side by a role/permission matrix (owner, admin, member, viewer); the UI only hides controls.
-- The web client keeps tokens in `localStorage` and refreshes transparently on `401`. See [Known limitations](#known-limitations).
+- The web client keeps the access token strictly in memory (never in `localStorage`) and uses an `HttpOnly` refresh cookie (`tf_refresh_token`) paired with a double-submit `X-CSRF-Token` header (`tf_csrf_token`) for session refresh and logout. API/Swagger clients can still pass `refresh_token` in the JSON body.
 
 ## Testing
 
@@ -184,10 +185,9 @@ Serverless limits: Celery workers, MinIO and an SMTP sink are not provided by Ve
 
 ## Known limitations
 
-- Tokens in `localStorage` are readable by injected scripts; a cookie-based refresh flow would be safer but needs backend changes.
-- Reuse of a revoked refresh token is rejected but does not revoke the whole token family.
-- The login rate limit keys on the connecting address, which is a proxy address behind Vercel-style proxies.
-- The frontend has API-client unit tests only; there are no component or browser end-to-end tests.
+- Access tokens remain valid until their 15-minute expiry after logout (stateless JWT design); refresh tokens and their families are revoked immediately.
+- Serverless deployment on Vercel requires managed PostgreSQL and Redis (and external worker/S3/SMTP services for Celery, MinIO, and email).
+- The frontend has API-client unit tests (`vitest`) rather than full browser end-to-end tests.
 
 ## Acknowledgements
 

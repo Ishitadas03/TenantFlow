@@ -10,7 +10,7 @@ import {
   Users,
   Webhook,
 } from "lucide-react";
-import { api, getStoredTokens } from "./api";
+import { api, clearTokens, getCsrfToken } from "./api";
 import { AuthView } from "./components/AuthView";
 import { useEscape } from "./useEscape";
 import { AuditView, BillingView } from "./components/AuditBillingView";
@@ -64,12 +64,15 @@ export function App() {
   }, [activeOrgId, loadWorkspaceData]);
 
   useEffect(() => {
-    const { access } = getStoredTokens();
-    if (!access) {
+    // Purge any legacy localStorage tokens and restore session via HttpOnly refresh cookie.
+    clearTokens();
+    if (!getCsrfToken()) {
       setBooting(false);
       return;
     }
-    hydrateSession()
+    api
+      .restoreSession()
+      .then((restored) => (restored ? hydrateSession() : undefined))
       .catch(() => {
         setUser(null);
       })

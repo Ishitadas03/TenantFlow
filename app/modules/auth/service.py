@@ -1,7 +1,8 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -9,12 +10,17 @@ from app.core.exceptions import AuthenticationError, ConflictError
 from app.core.security import (
     create_access_token,
     hash_password,
+    needs_password_rehash,
     new_refresh_token,
     token_fingerprint,
+    verify_dummy_password,
     verify_password,
 )
 from app.db.models import RefreshToken, User
+from app.db.session import get_session_factory
 from app.modules.auth.schemas import RegisterRequest, TokenPair
+
+logger = logging.getLogger("tenantflow.auth")
 
 
 async def register_user(session: AsyncSession, payload: RegisterRequest) -> User:
@@ -33,10 +39,15 @@ async def register_user(session: AsyncSession, payload: RegisterRequest) -> User
 
 async def authenticate(session: AsyncSession, email: str, password: str) -> User:
     user = await session.scalar(select(User).where(User.email == email.lower()))
-    if user is None or not verify_password(password, user.password_hash):
+    if user is None:
+        verify_dummy_password(password)
+        raise AuthenticationError("Invalid email or password")
+    if not verify_password(password, user.password_hash):
         raise AuthenticationError("Invalid email or password")
     if not user.is_active:
         raise AuthenticationError("User account is disabled")
+    if needs_password_rehash(user.password_hash):
+        user.password_hash = hash_password(password)
     return user
 
 
@@ -56,13 +67,37 @@ async def issue_token_pair(session: AsyncSession, user: User, family_id: UUID | 
     return TokenPair(access_token=create_access_token(user.id), refresh_token=raw_refresh)
 
 
+async def revoke_token_family(session: AsyncSession, family_id: UUID, revoked_at: datetime) -> None:
+    await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=revoked_at)
+    )
+
+
+async def _revoke_token_family_persisted(family_id: UUID, revoked_at: datetime) -> None:
+    """Commit family revocation in an independent transaction so it survives a 401 rollback."""
+    async with get_session_factory()() as audit_session:
+        async with audit_session.begin():
+            await revoke_token_family(audit_session, family_id, revoked_at)
+
+
 async def rotate_refresh_token(session: AsyncSession, raw_token: str) -> TokenPair:
     fingerprint = token_fingerprint(raw_token)
     token = await session.scalar(
         select(RefreshToken).where(RefreshToken.token_hash == fingerprint).with_for_update()
     )
     now = datetime.now(UTC)
-    if token is None or token.revoked_at is not None or token.expires_at <= now:
+    if token is None:
+        raise AuthenticationError("Refresh token is invalid or expired")
+    if token.revoked_at is not None:
+        await _revoke_token_family_persisted(token.family_id, now)
+        logger.warning(
+            "refresh_token_reuse_detected",
+            extra={"user_id": str(token.user_id), "family_id": str(token.family_id)},
+        )
+        raise AuthenticationError("Refresh token reuse detected; session revoked")
+    if token.expires_at <= now:
         raise AuthenticationError("Refresh token is invalid or expired")
     user = await session.get(User, token.user_id)
     if user is None or not user.is_active:
@@ -78,5 +113,5 @@ async def revoke_refresh_token(session: AsyncSession, raw_token: str) -> None:
     token = await session.scalar(
         select(RefreshToken).where(RefreshToken.token_hash == fingerprint).with_for_update()
     )
-    if token is not None and token.revoked_at is None:
-        token.revoked_at = datetime.now(UTC)
+    if token is not None:
+        await revoke_token_family(session, token.family_id, datetime.now(UTC))

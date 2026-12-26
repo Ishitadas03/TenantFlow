@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, clearTokens, getStoredTokens, storeTokens } from "./api";
+import { ApiError, api, clearTokens, getAccessToken, setAccessToken } from "./api";
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -27,7 +27,9 @@ describe("api client", () => {
 
   beforeEach(() => {
     vi.stubGlobal("localStorage", memoryStorage());
+    vi.stubGlobal("document", { cookie: "tf_csrf_token=csrf-abc-123" });
     vi.stubGlobal("fetch", fetchMock);
+    clearTokens();
     fetchMock.mockReset();
   });
 
@@ -35,15 +37,20 @@ describe("api client", () => {
     vi.unstubAllGlobals();
   });
 
-  it("stores and clears tokens", () => {
-    storeTokens({ access_token: "a", refresh_token: "r", token_type: "bearer" });
-    expect(getStoredTokens()).toEqual({ access: "a", refresh: "r" });
+  it("stores access token in memory only and never writes tokens to localStorage", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ access_token: "mem-access", refresh_token: "ignored-in-js", token_type: "bearer" }),
+    );
+    await api.login("a@example.com", "StrongPassword123!");
+    expect(getAccessToken()).toBe("mem-access");
+    expect(localStorage.getItem("tf_access_token")).toBeNull();
+    expect(localStorage.getItem("tf_refresh_token")).toBeNull();
     clearTokens();
-    expect(getStoredTokens()).toEqual({ access: null, refresh: null });
+    expect(getAccessToken()).toBeNull();
   });
 
-  it("sends the bearer token and an Idempotency-Key on creates", async () => {
-    storeTokens({ access_token: "tok", refresh_token: "r", token_type: "bearer" });
+  it("sends credentials, bearer token, and Idempotency-Key on creates", async () => {
+    setAccessToken("tok");
     fetchMock.mockResolvedValueOnce(json({ id: "1", name: "Acme", slug: "acme", role: "owner" }, 201));
 
     await api.createOrg("Acme", "acme");
@@ -51,16 +58,17 @@ describe("api client", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const headers = init.headers as Record<string, string>;
     expect(url).toBe("/api/v1/organizations");
+    expect(init.credentials).toBe("include");
     expect(headers.Authorization).toBe("Bearer tok");
     expect(headers["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it("refreshes once on 401 and retries the request", async () => {
-    storeTokens({ access_token: "old", refresh_token: "refresh1", token_type: "bearer" });
+  it("refreshes once via HttpOnly cookie + X-CSRF-Token on 401 and retries", async () => {
+    setAccessToken("old");
     fetchMock
       .mockResolvedValueOnce(json({ error: { code: "AUTHENTICATION_FAILED", message: "expired" } }, 401))
       .mockResolvedValueOnce(
-        json({ access_token: "new", refresh_token: "refresh2", token_type: "bearer" }),
+        json({ access_token: "new", refresh_token: "rotated", token_type: "bearer" }),
       )
       .mockResolvedValueOnce(json({ id: "u1", email: "a@example.com", full_name: "A B" }));
 
@@ -68,7 +76,14 @@ describe("api client", () => {
 
     expect(me.id).toBe("u1");
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(getStoredTokens()).toEqual({ access: "new", refresh: "refresh2" });
+    expect(getAccessToken()).toBe("new");
+
+    const [refreshUrl, refreshInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const refreshHeaders = refreshInit.headers as Record<string, string>;
+    expect(refreshUrl).toBe("/api/v1/auth/refresh");
+    expect(refreshInit.credentials).toBe("include");
+    expect(refreshHeaders["X-CSRF-Token"]).toBe("csrf-abc-123");
+
     const retryHeaders = (fetchMock.mock.calls[2] as [string, RequestInit])[1].headers as Record<
       string,
       string
@@ -76,14 +91,28 @@ describe("api client", () => {
     expect(retryHeaders.Authorization).toBe("Bearer new");
   });
 
-  it("clears tokens when the refresh token is rejected", async () => {
-    storeTokens({ access_token: "old", refresh_token: "bad", token_type: "bearer" });
+  it("clears in-memory token when cookie refresh is rejected", async () => {
+    setAccessToken("old");
     fetchMock
       .mockResolvedValueOnce(json({ error: { code: "X", message: "expired" } }, 401))
       .mockResolvedValueOnce(json({ error: { code: "X", message: "nope" } }, 401));
 
     await expect(api.me()).rejects.toBeInstanceOf(ApiError);
-    expect(getStoredTokens()).toEqual({ access: null, refresh: null });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("sends X-CSRF-Token on logout and clears in-memory access token", async () => {
+    setAccessToken("active");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await api.logout();
+
+    const [logoutUrl, logoutInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = logoutInit.headers as Record<string, string>;
+    expect(logoutUrl).toBe("/api/v1/auth/logout");
+    expect(logoutInit.credentials).toBe("include");
+    expect(headers["X-CSRF-Token"]).toBe("csrf-abc-123");
+    expect(getAccessToken()).toBeNull();
   });
 
   it("turns validation details into a readable message", async () => {
@@ -108,7 +137,7 @@ describe("api client", () => {
   });
 
   it("returns undefined for 204 responses", async () => {
-    storeTokens({ access_token: "t", refresh_token: "r", token_type: "bearer" });
+    setAccessToken("t");
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await expect(api.deleteTask("o", "t")).resolves.toBeUndefined();
   });

@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -26,6 +27,9 @@ class Settings(BaseSettings):
     webhook_allow_private_targets: bool = True
     access_token_minutes: int = 15
     refresh_token_days: int = 30
+    trust_proxy_headers: bool = False
+    cookie_secure: bool | None = None
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
 
     minio_endpoint: str = "http://localhost:9000"
     minio_public_endpoint: str | None = None
@@ -49,6 +53,16 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
+
+    @property
+    def should_trust_proxy_headers(self) -> bool:
+        return self.trust_proxy_headers or os.getenv("VERCEL") == "1"
+
+    @property
+    def use_secure_cookies(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.is_production
 
     def validate_runtime_secrets(self) -> None:
         if not self.is_production:

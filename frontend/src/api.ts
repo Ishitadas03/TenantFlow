@@ -19,11 +19,14 @@ import type {
   WebhookEndpoint,
 } from "./types";
 
-const ACCESS_KEY = "tf_access_token";
-const REFRESH_KEY = "tf_refresh_token";
+const CSRF_COOKIE_NAME = "tf_csrf_token";
 
 /** Empty by default: same-origin (Vite proxy locally, Vercel rewrites in production). */
 const BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+// Access token is kept strictly in memory (never persisted to localStorage) to
+// limit XSS exposure; session continuity relies on the HttpOnly refresh cookie.
+let inMemoryAccessToken: string | null = null;
 
 export class ApiError extends Error {
   status: number;
@@ -35,42 +38,58 @@ export class ApiError extends Error {
   }
 }
 
-export function getStoredTokens(): { access: string | null; refresh: string | null } {
-  return {
-    access: localStorage.getItem(ACCESS_KEY),
-    refresh: localStorage.getItem(REFRESH_KEY),
-  };
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken;
 }
 
-export function storeTokens(tokens: TokenPair): void {
-  localStorage.setItem(ACCESS_KEY, tokens.access_token);
-  localStorage.setItem(REFRESH_KEY, tokens.refresh_token);
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = token;
 }
 
 export function clearTokens(): void {
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  inMemoryAccessToken = null;
+  // Clean up any legacy localStorage keys from earlier builds.
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem("tf_access_token");
+    localStorage.removeItem("tf_refresh_token");
+  }
+}
+
+export function getCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${CSRF_COOKIE_NAME}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
 }
 
 let refreshPromise: Promise<TokenPair | null> | null = null;
 
-async function refreshAccessToken(): Promise<TokenPair | null> {
-  const { refresh } = getStoredTokens();
-  if (!refresh) return null;
+export async function refreshAccessToken(): Promise<TokenPair | null> {
+  const csrf = getCsrfToken();
+  if (!csrf) return null;
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
         const res = await fetch(`${BASE}/api/v1/auth/refresh`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: refresh }),
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf,
+          },
+          body: "{}",
         });
         if (!res.ok) {
           clearTokens();
           return null;
         }
         const data = (await res.json()) as TokenPair;
-        storeTokens(data);
+        setAccessToken(data.access_token);
         return data;
       } catch {
         return null;
@@ -118,12 +137,13 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     headers["Idempotency-Key"] = crypto.randomUUID();
   }
   if (auth) {
-    const { access } = getStoredTokens();
+    const access = getAccessToken();
     if (access) headers["Authorization"] = `Bearer ${access}`;
   }
 
   let res = await fetch(BASE + path, {
     method,
+    credentials: "include",
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -134,6 +154,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
       headers["Authorization"] = `Bearer ${refreshed.access_token}`;
       res = await fetch(BASE + path, {
         method,
+        credentials: "include",
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
@@ -165,21 +186,29 @@ export const api = {
       body: { email, password },
       auth: false,
     });
-    storeTokens(tokens);
+    setAccessToken(tokens.access_token);
     return tokens;
   },
 
+  restoreSession: async () => {
+    const tokens = await refreshAccessToken();
+    return tokens !== null;
+  },
+
   logout: async () => {
-    const { refresh } = getStoredTokens();
-    if (refresh) {
-      try {
-        await request<void>("/api/v1/auth/logout", {
-          method: "POST",
-          body: { refresh_token: refresh },
-        });
-      } catch {
-        // ignore logout errors
-      }
+    const csrf = getCsrfToken();
+    try {
+      await fetch(`${BASE}/api/v1/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: "{}",
+      });
+    } catch {
+      // ignore logout errors
     }
     clearTokens();
   },
