@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Lenis from "lenis";
+import { Lottie } from "lottie-react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +18,9 @@ import {
   Webhook,
 } from "lucide-react";
 import { api } from "../api";
+import { workspaceFlowAnimation } from "../lottie/workspaceFlowAnimation";
+
+gsap.registerPlugin(ScrollTrigger);
 
 interface AuthViewProps {
   onAuthenticated: () => Promise<void>;
@@ -121,10 +128,6 @@ const ROLE_SUMMARY = [
   },
 ];
 
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v));
-}
-
 export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [screen, setScreen] = useState<"landing" | "auth">("landing");
   const [previewTab, setPreviewTab] = useState<"board" | "team" | "activity">("board");
@@ -135,84 +138,155 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Scroll-driven motion state
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const heroStageRef = useRef<HTMLElement | null>(null);
+  const heroBodyRef = useRef<HTMLDivElement | null>(null);
+  const heroVisualRef = useRef<HTMLDivElement | null>(null);
   const problemSectionRef = useRef<HTMLElement | null>(null);
   const showcaseTrackRef = useRef<HTMLElement | null>(null);
 
-  const [heroProgress, setHeroProgress] = useState(0);
-  const [problemProgress, setProblemProgress] = useState(0);
-  const [showcaseProgress, setShowcaseProgress] = useState(0);
+  const [isDarkPhase, setIsDarkPhase] = useState(false);
+  const [scrollStage, setScrollStage] = useState(0);
   const [manualStage, setManualStage] = useState<number | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
     if (screen !== "landing") return;
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const revealEls = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-revealed");
-            observer.unobserve(entry.target);
-          }
-        }
-      },
-      { threshold: 0.14, rootMargin: "0px 0px -40px 0px" },
-    );
-
-    for (const el of revealEls) {
-      if (reducedMotion) {
+    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setReducedMotion(prefersReduced);
+    if (prefersReduced) {
+      document.querySelectorAll<HTMLElement>("[data-reveal]").forEach((el) => {
         el.classList.add("is-revealed");
-      } else {
-        observer.observe(el);
-      }
+      });
+      return;
     }
 
-    if (reducedMotion) {
-      return () => observer.disconnect();
-    }
+    // 1. Lenis smooth inertia scroll synced with GSAP ticker + ScrollTrigger
+    const lenis = new Lenis({
+      duration: 1.15,
+      smoothWheel: true,
+      touchMultiplier: 1.5,
+    });
+    lenis.on("scroll", ScrollTrigger.update);
 
-    let rafId = 0;
-    const updateScroll = () => {
-      rafId = 0;
-      const vh = window.innerHeight || 800;
+    const tick = (time: number) => {
+      lenis.raf(time * 1000);
+    };
+    gsap.ticker.add(tick);
+    gsap.ticker.lagSmoothing(0);
 
-      if (heroStageRef.current) {
-        const rect = heroStageRef.current.getBoundingClientRect();
-        const span = Math.max(rect.height - vh, 1);
-        setHeroProgress(clamp01(-rect.top / span));
+    // 2. GSAP ScrollTrigger timelines
+    const ctx = gsap.context(() => {
+      // Hero entrance reveal
+      gsap.fromTo(
+        heroBodyRef.current,
+        { y: 26, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.75, ease: "power3.out" },
+      );
+      gsap.fromTo(
+        heroVisualRef.current,
+        { y: 34, opacity: 0, scale: 0.97 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.85, delay: 0.1, ease: "power3.out" },
+      );
+
+      // Hero scrubbed parallax + sticky transition
+      if (heroStageRef.current && heroBodyRef.current && heroVisualRef.current) {
+        gsap.to(heroBodyRef.current, {
+          y: -44,
+          opacity: 0.42,
+          ease: "none",
+          scrollTrigger: {
+            trigger: heroStageRef.current,
+            start: "top top",
+            end: "bottom bottom",
+            scrub: true,
+          },
+        });
+        gsap.to(heroVisualRef.current, {
+          y: -72,
+          scale: 0.96,
+          opacity: 0.58,
+          ease: "none",
+          scrollTrigger: {
+            trigger: heroStageRef.current,
+            start: "top top",
+            end: "bottom bottom",
+            scrub: true,
+          },
+        });
       }
 
+      // Problem -> Solution background transition + task mask reveal
       if (problemSectionRef.current) {
-        const rect = problemSectionRef.current.getBoundingClientRect();
-        // 0 when entering bottom, 1 when centered/scrolled into solution
-        const p = clamp01((vh - rect.top) / (vh * 0.85));
-        setProblemProgress(p);
+        ScrollTrigger.create({
+          trigger: problemSectionRef.current,
+          start: "top 68%",
+          end: "bottom 28%",
+          onEnter: () => setIsDarkPhase(true),
+          onLeave: () => setIsDarkPhase(false),
+          onEnterBack: () => setIsDarkPhase(true),
+          onLeaveBack: () => setIsDarkPhase(false),
+        });
+
+        const maskRows = problemSectionRef.current.querySelectorAll<HTMLElement>(".ps-mask-row");
+        gsap.fromTo(
+          maskRows,
+          { clipPath: "inset(0 100% 0 0)", opacity: 0 },
+          {
+            clipPath: "inset(0 0% 0 0)",
+            opacity: 1,
+            duration: 0.7,
+            stagger: 0.09,
+            ease: "power3.out",
+            scrollTrigger: {
+              trigger: problemSectionRef.current,
+              start: "top 72%",
+              once: true,
+            },
+          },
+        );
       }
 
+      // Pinned Product Showcase scroll-driven stage switching
       if (showcaseTrackRef.current) {
-        const rect = showcaseTrackRef.current.getBoundingClientRect();
-        const span = Math.max(rect.height - vh, 1);
-        setShowcaseProgress(clamp01(-rect.top / span));
+        ScrollTrigger.create({
+          trigger: showcaseTrackRef.current,
+          start: "top 72px",
+          end: "bottom bottom",
+          scrub: true,
+          onUpdate: (self) => {
+            setManualStage(null);
+            const p = self.progress;
+            setScrollStage(p < 0.34 ? 0 : p < 0.68 ? 1 : 2);
+          },
+        });
       }
-    };
 
-    const onScroll = () => {
-      if (!rafId) rafId = window.requestAnimationFrame(updateScroll);
-    };
-
-    updateScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
+      // General scroll reveals
+      gsap.utils.toArray<HTMLElement>('[data-reveal="up"]').forEach((el) => {
+        gsap.fromTo(
+          el,
+          { y: 26, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.65,
+            ease: "power3.out",
+            scrollTrigger: {
+              trigger: el,
+              start: "top 85%",
+              once: true,
+            },
+          },
+        );
+      });
+    }, shellRef);
 
     return () => {
-      observer.disconnect();
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (rafId) window.cancelAnimationFrame(rafId);
+      ctx.revert();
+      gsap.ticker.remove(tick);
+      lenis.destroy();
     };
   }, [screen]);
 
@@ -242,20 +316,11 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
     }
   }
 
-  const activeStageIndex =
-    manualStage !== null
-      ? manualStage
-      : showcaseProgress < 0.34
-        ? 0
-        : showcaseProgress < 0.68
-          ? 1
-          : 2;
-
-  const isDarkPhase = problemProgress > 0.22 && problemProgress < 0.98;
+  const activeStageIndex = manualStage !== null ? manualStage : scrollStage;
 
   if (screen === "landing") {
     return (
-      <div className={`landing-shell ${isDarkPhase ? "is-dark-phase" : ""}`}>
+      <div ref={shellRef} className={`landing-shell ${isDarkPhase ? "is-dark-phase" : ""}`}>
         <header className="landing-header-sticky">
           <div className="landing-header-inner">
             <a href="#top" className="brand-mark brand-link">
@@ -293,22 +358,12 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
         </header>
 
         <main id="top">
-          {/* 1. Sticky Hero Stage with Scroll Reveal + Subtle Parallax + Sticky Transition */}
-          <section
-            ref={heroStageRef}
-            className="hero-sticky-stage"
-            aria-label="Introduction"
-          >
+          {/* 1. Sticky Hero Stage with GSAP Scroll Reveal + Parallax + Sticky Transition */}
+          <section ref={heroStageRef} className="hero-sticky-stage" aria-label="Introduction">
             <div className="hero-sticky-pin">
               <div className="landing-main hero-sticky-inner">
                 <div className="landing-hero-grid">
-                  <div
-                    className="hero-body hero-enter"
-                    style={{
-                      transform: `translate3d(0, ${-heroProgress * 36}px, 0)`,
-                      opacity: 1 - heroProgress * 0.55,
-                    }}
-                  >
+                  <div ref={heroBodyRef} className="hero-body">
                     <h1 className="hero-headline">
                       One calm workspace for{" "}
                       <span className="hero-muted-span">multi-team delivery.</span>
@@ -350,18 +405,19 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                     </div>
                   </div>
 
-                  {/* Parallax Product Window */}
-                  <div
-                    className="hero-visual hero-enter-delayed"
-                    style={{
-                      transform: `translate3d(0, ${-heroProgress * 64}px, 0) scale(${1 - heroProgress * 0.04})`,
-                      opacity: 1 - heroProgress * 0.35,
-                    }}
-                  >
+                  {/* Parallax Product Window with Lottie Animation */}
+                  <div ref={heroVisualRef} className="hero-visual">
                     <div className="preview-window">
                       <div className="preview-window-bar">
                         <div className="preview-org-pill">
-                          <span className="preview-org-dot" />
+                          <span className="lottie-badge" aria-hidden="true">
+                            <Lottie
+                              src={workspaceFlowAnimation}
+                              loop={!reducedMotion}
+                              autoplay={!reducedMotion}
+                              style={{ width: 26, height: 26 }}
+                            />
+                          </span>
                           <span>Acme Studio</span>
                         </div>
                         <div className="preview-tabs" role="tablist" aria-label="Workspace preview">
@@ -500,7 +556,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             </div>
           </section>
 
-          {/* 2. Problem -> Solution Section with Task Mask Reveal + Background Transition */}
+          {/* 2. Problem -> Solution Section with GSAP Task Mask Reveal + Background Transition */}
           <section
             id="purpose"
             ref={problemSectionRef}
@@ -519,40 +575,38 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               </div>
 
               <div className="problem-solution-grid">
-                {/* Problem card */}
-                <div className="ps-card ps-problem mask-reveal" data-reveal="mask">
+                <div className="ps-card ps-problem">
                   <span className="ps-kicker">The Problem</span>
                   <h3>Scattered tasks &amp; accidental cross-team access</h3>
                   <div className="ps-mask-list">
-                    <div className="ps-mask-row" style={{ transitionDelay: "80ms" }}>
+                    <div className="ps-mask-row">
                       <span>Client A files visible in Team B</span>
                       <span className="badge badge-rose">Exposed</span>
                     </div>
-                    <div className="ps-mask-row" style={{ transitionDelay: "160ms" }}>
+                    <div className="ps-mask-row">
                       <span>Ad-hoc roles &amp; shared spreadsheets</span>
                       <span className="badge badge-rose">Unscoped</span>
                     </div>
-                    <div className="ps-mask-row" style={{ transitionDelay: "240ms" }}>
+                    <div className="ps-mask-row">
                       <span>No record of who changed what</span>
                       <span className="badge badge-rose">Untracked</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Solution card */}
-                <div className="ps-card ps-solution mask-reveal" data-reveal="mask">
+                <div className="ps-card ps-solution">
                   <span className="ps-kicker ps-kicker-yellow">The Solution</span>
                   <h3>Dedicated workspaces with strict isolation</h3>
                   <div className="ps-mask-list">
-                    <div className="ps-mask-row ps-mask-row-ok" style={{ transitionDelay: "120ms" }}>
+                    <div className="ps-mask-row ps-mask-row-ok">
                       <span>Organization-scoped projects &amp; files</span>
                       <span className="badge badge-emerald">Isolated</span>
                     </div>
-                    <div className="ps-mask-row ps-mask-row-ok" style={{ transitionDelay: "200ms" }}>
+                    <div className="ps-mask-row ps-mask-row-ok">
                       <span>Owner, Admin, Member &amp; Viewer roles</span>
                       <span className="badge badge-emerald">Enforced</span>
                     </div>
-                    <div className="ps-mask-row ps-mask-row-ok" style={{ transitionDelay: "280ms" }}>
+                    <div className="ps-mask-row ps-mask-row-ok">
                       <span>Full workspace activity timeline</span>
                       <span className="badge badge-emerald">Recorded</span>
                     </div>
@@ -562,7 +616,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             </div>
           </section>
 
-          {/* 3. Pinned Product Showcase Section (Scroll-Driven Dashboard) */}
+          {/* 3. Pinned Product Showcase Section (GSAP Scroll-Driven Dashboard) */}
           <section
             id="showcase"
             ref={showcaseTrackRef}
@@ -602,7 +656,14 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                   <div className="showcase-dashboard-frame">
                     <div className="showcase-dashboard-top">
                       <div className="preview-org-pill">
-                        <span className="preview-org-dot" />
+                        <span className="lottie-badge" aria-hidden="true">
+                          <Lottie
+                            src={workspaceFlowAnimation}
+                            loop={!reducedMotion}
+                            autoplay={!reducedMotion}
+                            style={{ width: 22, height: 22 }}
+                          />
+                        </span>
                         <span>Acme Studio · {SHOWCASE_STAGES[activeStageIndex].label}</span>
                       </div>
                       <div className="showcase-progress-track">
@@ -615,7 +676,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                       </div>
                     </div>
 
-                    {/* Stage 0: Kanban Board */}
                     {activeStageIndex === 0 && (
                       <div className="showcase-stage-panel stage-fade-in">
                         <div className="showcase-mini-kanban">
@@ -648,7 +708,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                       </div>
                     )}
 
-                    {/* Stage 1: Team Invites & Roles */}
                     {activeStageIndex === 1 && (
                       <div className="showcase-stage-panel stage-fade-in">
                         <div className="showcase-invite-bar">
@@ -682,7 +741,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                       </div>
                     )}
 
-                    {/* Stage 2: Activity & Webhooks */}
                     {activeStageIndex === 2 && (
                       <div className="showcase-stage-panel stage-fade-in">
                         <div className="preview-task-list">
@@ -717,7 +775,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           </section>
 
           <div className="landing-main">
-            {/* Core Capabilities */}
             <section id="capabilities" className="landing-section">
               <div className="section-intro" data-reveal="up">
                 <h2 className="section-heading">Everything your team needs in one place.</h2>
@@ -727,15 +784,10 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               </div>
 
               <div className="capabilities-grid">
-                {CAPABILITIES.map((item, idx) => {
+                {CAPABILITIES.map((item) => {
                   const Icon = item.icon;
                   return (
-                    <article
-                      key={item.title}
-                      className="capability-card"
-                      data-reveal="up"
-                      style={{ transitionDelay: `${idx * 55}ms` }}
-                    >
+                    <article key={item.title} className="capability-card" data-reveal="up">
                       <div className="capability-icon">
                         <Icon size={18} />
                       </div>
@@ -747,20 +799,14 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               </div>
             </section>
 
-            {/* How It Works */}
             <section id="workflow" className="landing-section">
               <div className="section-intro" data-reveal="up">
                 <h2 className="section-heading">Up and running in four steps.</h2>
               </div>
 
               <div className="workflow-grid">
-                {WORKFLOW_STEPS.map((item, idx) => (
-                  <div
-                    key={item.step}
-                    className="workflow-card"
-                    data-reveal="up"
-                    style={{ transitionDelay: `${idx * 65}ms` }}
-                  >
+                {WORKFLOW_STEPS.map((item) => (
+                  <div key={item.step} className="workflow-card" data-reveal="up">
                     <span className="workflow-step">{item.step}</span>
                     <h3>{item.title}</h3>
                     <p>{item.description}</p>
@@ -769,7 +815,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               </div>
             </section>
 
-            {/* Security & Governance Band */}
             <section id="security" className="landing-section" data-reveal="up">
               <div className="security-band">
                 <div className="security-band-header">
@@ -807,7 +852,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               </div>
             </section>
 
-            {/* Bottom Call to Action */}
             <section className="landing-section" data-reveal="up">
               <div className="landing-cta-card">
                 <div>
