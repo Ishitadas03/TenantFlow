@@ -17,7 +17,7 @@ const EVENTS = [
 export function WebhooksView({ org }: { org: Organization }) {
   const [endpoints, setEndpoints] = useState<WebhookEndpoint[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
-  const [url, setUrl] = useState("https://httpbin.org/post");
+  const [url, setUrl] = useState("https://api.yourapp.com/webhooks");
   const [selectedEvents, setSelectedEvents] = useState<string[]>([
     "project.created",
     "task.created",
@@ -104,7 +104,7 @@ export function WebhooksView({ org }: { org: Organization }) {
         <div>
           <h1 className="page-title">Webhooks &amp; Deliveries</h1>
           <p className="page-subtitle">
-            HMAC-SHA256 signed outbound events dispatched via Celery workers
+            Send real-time signed notifications to your external apps whenever workspace events occur
           </p>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>

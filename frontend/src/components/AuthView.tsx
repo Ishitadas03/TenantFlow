@@ -68,7 +68,7 @@ const WORKFLOW_STEPS = [
   {
     step: "02",
     title: "Set up an organization",
-    description: "Create one or more isolated tenant workspaces with custom slugs.",
+    description: "Create one or more isolated workspaces for each team or client.",
   },
   {
     step: "03",

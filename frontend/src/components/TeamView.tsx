@@ -151,9 +151,9 @@ export function TeamView({ org, onRefreshOrgs, initialInviteToken = "", onInvite
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Team &amp; RBAC</h1>
+          <h1 className="page-title">Team &amp; Roles</h1>
           <p className="page-subtitle">
-            Manage memberships and review the role permission matrix for <strong>{org.name}</strong>
+            Invite teammates, manage member roles, and review workspace permissions for <strong>{org.name}</strong>
           </p>
         </div>
         <span className="badge badge-accent mono">Your role: {org.role}</span>
@@ -387,7 +387,7 @@ export function TeamView({ org, onRefreshOrgs, initialInviteToken = "", onInvite
       <div className="card">
         <h3 style={{ margin: "0 0 12px", fontSize: 15, display: "flex", alignItems: "center", gap: 7 }}>
           <Shield size={16} />
-          RBAC Permission Matrix
+          Role Permissions
         </h3>
         <div className="table-wrap"><table className="table">
           <thead>

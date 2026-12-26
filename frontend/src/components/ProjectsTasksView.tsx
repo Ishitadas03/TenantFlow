@@ -233,10 +233,10 @@ export function ProjectsTasksView({
         body: file,
       });
       if (!putRes.ok) {
-        throw new Error(`MinIO upload failed (${putRes.status})`);
+        throw new Error(`File upload failed (${putRes.status})`);
       }
       setUploads((prev) => [{ id: presigned.attachment_id, filename: file.name }, ...prev]);
-      setUploadMsg(`Uploaded "${file.name}" to MinIO (${presigned.object_key})`);
+      setUploadMsg(`Uploaded "${file.name}" successfully.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     }
@@ -339,7 +339,7 @@ export function ProjectsTasksView({
               )}
               {canWrite && (
                 <label
-                  title="Upload file to project (MinIO)" aria-label="Upload file to project (MinIO)"
+                  title="Upload attachment" aria-label="Upload attachment"
                   style={{ cursor: "pointer", padding: "2px 4px", color: "var(--ink-muted)" }}
                 >
                   <Upload size={13} />

@@ -234,7 +234,7 @@ export function App() {
               onClick={() => setTab("team")}
             >
               <Users size={16} />
-              Team &amp; RBAC
+              Team &amp; Roles
             </button>
             <button
               type="button"
@@ -250,7 +250,7 @@ export function App() {
               onClick={() => setTab("audit")}
             >
               <History size={16} />
-              Audit Log
+              Activity Log
             </button>
             <button
               type="button"
@@ -274,7 +274,7 @@ export function App() {
               }}
             />
             <span style={{ color: "var(--ink-muted)" }}>
-              API {health?.status === "ok" ? "Healthy" : "Checking"}
+              {health?.status === "ok" ? "Workspace Online" : "Connecting..."}
             </span>
           </div>
           <div className="user-chip">
@@ -389,8 +389,7 @@ export function App() {
                   <div>
                     <h1 className="page-title">{activeOrg.name}</h1>
                     <p className="page-subtitle">
-                      Slug: <code className="mono">{activeOrg.slug}</code> · Tenant ID:{" "}
-                      <code className="mono">{activeOrg.id}</code>
+                      Workspace handle: <span className="mono">@{activeOrg.slug}</span>
                     </p>
                   </div>
                   <span className="badge badge-accent mono">{activeOrg.role}</span>
@@ -410,43 +409,53 @@ export function App() {
                     <div className="stat-value">{doneCount}</div>
                   </div>
                   <div className="stat-card">
-                    <div className="stat-label">Backing Services</div>
+                    <div className="stat-label">Workspace Status</div>
                     <div className="stat-value" style={{ fontSize: 20, marginTop: 12 }}>
-                      <span className="badge badge-emerald">Postgres + Redis OK</span>
+                      <span className="badge badge-emerald">
+                        {health?.status === "ok" ? "Active & Ready" : "Active"}
+                      </span>
                     </div>
                   </div>
                 </div>
 
                 <div className="card">
-                  <h3 style={{ margin: "0 0 8px", fontSize: 15 }}>Quick Links</h3>
+                  <h3 style={{ margin: "0 0 8px", fontSize: 15 }}>Quick Actions</h3>
                   <p style={{ color: "var(--ink-muted)", fontSize: 13.5, margin: "0 0 14px" }}>
-                    Inspect live backend infrastructure alongside this workspace:
+                    Jump straight into your organization&apos;s daily workflows:
                   </p>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                    <a
-                      className="btn btn-secondary btn-sm"
-                      href="http://127.0.0.1:8000/docs"
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setTab("projects")}
                     >
-                      Swagger / OpenAPI Docs
-                    </a>
-                    <a
+                      <FolderKanban size={14} />
+                      Open Projects &amp; Tasks
+                    </button>
+                    <button
+                      type="button"
                       className="btn btn-secondary btn-sm"
-                      href="http://127.0.0.1:8025"
-                      target="_blank"
-                      rel="noreferrer"
+                      onClick={() => setTab("team")}
                     >
-                      Mailpit Inbox
-                    </a>
-                    <a
+                      <Users size={14} />
+                      Manage Team &amp; Invites
+                    </button>
+                    <button
+                      type="button"
                       className="btn btn-secondary btn-sm"
-                      href="http://127.0.0.1:9001"
-                      target="_blank"
-                      rel="noreferrer"
+                      onClick={() => setTab("audit")}
                     >
-                      MinIO Console
-                    </a>
+                      <History size={14} />
+                      View Activity Log
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setTab("billing")}
+                    >
+                      <CreditCard size={14} />
+                      Billing &amp; Plans
+                    </button>
                   </div>
                 </div>
               </div>
@@ -500,7 +509,7 @@ export function App() {
                   required
                   minLength={2}
                 /></label>
-              <label className="field"><span className="field-label">Slug (lowercase alphanumeric + hyphens)</span><input
+              <label className="field"><span className="field-label">Workspace URL Handle</span><input
                   className="input mono"
                   placeholder="acme-robotics"
                   value={orgSlug}

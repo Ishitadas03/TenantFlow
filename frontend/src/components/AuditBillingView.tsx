@@ -41,9 +41,9 @@ export function AuditView({ org }: { org: Organization }) {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Audit Log</h1>
+          <h1 className="page-title">Activity Log</h1>
           <p className="page-subtitle">
-            Immutable security and domain activity trail for <strong>{org.name}</strong>
+            Track organization changes, member updates, and project activity in <strong>{org.name}</strong>
           </p>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
@@ -57,17 +57,17 @@ export function AuditView({ org }: { org: Organization }) {
       <div className="card">
         <h3 style={{ margin: "0 0 12px", fontSize: 15, display: "flex", alignItems: "center", gap: 7 }}>
           <History size={16} />
-          Events ({entries.length})
+          Recent Activity ({entries.length})
         </h3>
         {entries.length === 0 ? (
-          <p style={{ color: "var(--ink-muted)", fontSize: 13 }}>No audit entries yet.</p>
+          <p style={{ color: "var(--ink-muted)", fontSize: 13 }}>No activity recorded yet.</p>
         ) : (
           <div className="table-wrap"><table className="table">
             <thead>
               <tr>
                 <th>Action</th>
-                <th>Entity</th>
-                <th>Metadata</th>
+                <th>Item</th>
+                <th>Details</th>
                 <th>Timestamp</th>
               </tr>
             </thead>
@@ -114,7 +114,7 @@ export function BillingView({ org }: { org: Organization }) {
       const res = await api.createCheckout(org.id, plan);
       window.location.href = res.checkout_url;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Stripe checkout failed");
+      setError(err instanceof Error ? err.message : "Could not start checkout");
     }
   }
 
@@ -124,7 +124,7 @@ export function BillingView({ org }: { org: Organization }) {
       const res = await api.createPortal(org.id);
       window.location.href = res.portal_url;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Stripe portal failed");
+      setError(err instanceof Error ? err.message : "Could not open billing portal");
     }
   }
 
@@ -134,7 +134,7 @@ export function BillingView({ org }: { org: Organization }) {
         <div>
           <h1 className="page-title">Billing &amp; Subscription</h1>
           <p className="page-subtitle">
-            Stripe test-mode subscription state for <strong>{org.name}</strong>
+            Manage subscription plan and billing for <strong>{org.name}</strong>
           </p>
         </div>
       </div>
@@ -155,8 +155,7 @@ export function BillingView({ org }: { org: Organization }) {
         </div>
 
         <p style={{ fontSize: 13, color: "var(--ink-muted)", margin: "12px 0 20px" }}>
-          Checkout &amp; Billing Portal require Stripe test keys (<code>STRIPE_SECRET_KEY</code>,{" "}
-          <code>STRIPE_PRICE_PRO</code>, <code>STRIPE_PRICE_BUSINESS</code>) in <code>.env</code>.
+          Upgrade your workspace plan or manage payment methods and invoices in the billing portal.
         </p>
 
         {org.role === "owner" ? (
